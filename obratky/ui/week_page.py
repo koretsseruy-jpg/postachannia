@@ -8,7 +8,7 @@ from typing import Dict, List
 from .. import loads, service
 from ..journal import today, what_label
 from ..trucks import DAYS, Trucks, day_label, default_positions, week_start
-from .arrivals_tab import ORANGE, _pending, ask_date, deal_label
+from .arrivals_tab import ORANGE, _pending, ask_date, crm_label, deal_label
 from .cards import CardList
 from .common import (BAD_DATE, C_ACCENT, C_DROP_BG, C_MUTED, C_RED, FONT_B, FONT_H, FONT_S, ask, fmt_date, info, px,
                      try_date)
@@ -90,7 +90,10 @@ class WeekPage(ttk.Frame):
                 state = "очікуємо"
             details.append((f"№ {r.get('number')}", f"{deal_label(r)} · {what_label(r)} — {state}"))
         if t.get("unknown"):
-            details.append(("Немає в журналі", ", ".join(t["unknown"])))
+            crm = loads.find_in_crm(t["unknown"], list(self.app.ctx.deals.deals.values()))
+            for n in t["unknown"]:
+                details.append((f"№ {n}", (crm_label(crm[n][0]) + " — з CRM, у журналі немає") if crm.get(n)
+                                else "немає ні в журналі, ні в CRM"))
         details.append(("Лист заводу", t.get("source") or "—"))
         details.append(("Додала", f"{t.get('created_by') or '—'}, {fmt_date((t.get('created_at') or '')[:10])}"))
         actions = [("☑ Чекліст комплектації", lambda i=t["id"]: self.checklist(i)),

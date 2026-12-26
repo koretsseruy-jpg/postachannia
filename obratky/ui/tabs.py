@@ -608,6 +608,14 @@ class SettingsTab(ttk.Frame):
         self.cb_crm.pack(side="left")
         ttk.Button(sf, text="Зберегти назву", command=self.save_supplier).pack(side="left", padx=8)
         self.v_s_name.trace_add("write", lambda *a: self._show_crm_name())
+        ttk.Separator(misc).grid(row=7, column=0, sticky="ew", pady=14)
+        ttk.Label(misc, text="Кнопка «в CRM»", font=FONT_B).grid(row=8, column=0, sticky="w")
+        ttk.Label(misc, text="Щоб кнопка відкривала угоду в KeyCRM, програмі потрібен приклад посилання — один раз, "
+                             "спільно для всіх ПК.", foreground=C_MUTED, wraplength=900).grid(row=9, column=0, sticky="w")
+        lb = ttk.Frame(misc)
+        lb.grid(row=10, column=0, sticky="w", pady=6)
+        ttk.Button(lb, text="Посилання на угоду…", command=lambda: app.ask_crm_link("card")).pack(side="left")
+        ttk.Button(lb, text="Посилання на замовлення…", command=lambda: app.ask_crm_link("order")).pack(side="left", padx=8)
 
         self.status = ttk.Label(self, text="", foreground=C_MUTED, wraplength=1000)
         self.status.grid(row=1, column=0, sticky="w", pady=(10, 0))

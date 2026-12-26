@@ -368,6 +368,55 @@ class App:
         elif hasattr(tab, "refresh"):
             tab.refresh()
 
+    # ---------- «в CRM» ----------
+    def open_in_crm(self, deal_key: str):
+        """Відкрити угоду / замовлення KeyCRM у браузері."""
+        import webbrowser
+        from .. import crm_links
+        if not deal_key:
+            return
+        d = self.ctx.deals.get(deal_key) or {}
+        url = crm_links.url_for(self.ctx.journal.folder, deal_key, d.get("pipeline_id"))
+        if not url and crm_links.load(self.ctx.journal.folder).get(deal_key.split(":", 1)[0]):
+            info(self.root, "в CRM", "Угоди немає в копії CRM на цьому ПК — натисніть «Оновити з CRM».")
+            return
+        if not url:
+            kind = deal_key.split(":", 1)[0]
+            if not self.ask_crm_link(kind):
+                return
+            url = crm_links.url_for(self.ctx.journal.folder, deal_key, d.get("pipeline_id"))
+            if not url:
+                return
+        webbrowser.open(url)
+
+    def ask_crm_link(self, kind: str = "card") -> bool:
+        """Один раз: вставити посилання на будь-яку угоду (замовлення) з браузера — програма зрозуміє формат."""
+        from .. import crm_links
+        from .forms_link import LinkDialog
+        what = "замовлення" if kind == "order" else "угоду"
+        url = LinkDialog(self.root, what).result
+        if not url:
+            return False
+        tpl = crm_links.template_from_example(url)
+        if not tpl:
+            info(self.root, "Не розумію посилання", "Скопіюйте адресу з браузера, коли відкрито угоду в KeyCRM, — "
+                                                     "вона починається з https:// і містить номер угоди.")
+            return False
+        data = crm_links.load(self.ctx.journal.folder)
+        got = crm_links.kind_of(url)
+        data[got] = tpl
+        try:
+            crm_links.save(self.ctx.journal.folder, data)
+        except OSError as e:
+            info(self.root, "Не вдалося зберегти", str(e))
+            return False
+        if got != kind:
+            info(self.root, "Посилання збережено", f"Це посилання на {'замовлення' if got == 'order' else 'угоду'}. "
+                                                    f"Для кнопки «в CRM» тут потрібне посилання на {what}.")
+            return False
+        self.set_status("Формат посилань KeyCRM збережено для всіх ПК.")
+        return True
+
     def open_deal(self, key: str):
         d = self.ctx.deals.get(key)
         if d:

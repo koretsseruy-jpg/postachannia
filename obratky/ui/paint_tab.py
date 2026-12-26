@@ -177,6 +177,7 @@ class PaintTab(ttk.Frame):
         actions.append(("Змінити", lambda rid=r["id"]: self.edit(rid)))
         if r.get("deal_key"):
             actions.append(("Відкрити угоду", lambda k=r["deal_key"]: self.app.open_deal(k)))
+            actions.append(("в CRM ↗", lambda k=r["deal_key"]: self.app.open_in_crm(k)))
         return {"id": r["id"], "title": f"{_deal_label(r)}", "sub": f"{r.get('supplier')} · {paint_sub(r)}",
                 "right": st, "right_sub": f"з {fmt_date(since)}" if since else "",
                 "stripe": STAGE_COLOR.get(st, C_ACCENT), "details": details, "actions": actions}
