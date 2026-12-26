@@ -11,6 +11,7 @@ import os
 import uuid
 from typing import Dict, List, Optional
 
+from .folder_cache import JsonFolder
 from .journal import now_iso
 
 DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"]
@@ -36,17 +37,10 @@ class Trucks:
                 "record_ids": list(dict.fromkeys(record_ids)), "unknown": list(unknown or []), "checklist": {},
                 "done_at": None, "created_at": now_iso(), "created_by": by, "history": [], "deleted": False}
 
-    def all(self) -> List[dict]:
-        out = []
-        for e in os.scandir(self.dir):
-            if e.name.endswith(".json"):
-                try:
-                    with open(e.path, encoding="utf-8") as f:
-                        t = json.load(f)
-                except (OSError, ValueError):
-                    continue
-                if not t.get("deleted"):
-                    out.append(t)
+    def all(self, fresh: bool = False) -> List[dict]:
+        """Машини з кешу; fresh=True — перевірити сервер (у фоні)."""
+        jf = JsonFolder.of(self.dir)
+        out = [t for t in (jf.scan() if fresh else jf.items()) if not t.get("deleted")]
         out.sort(key=lambda t: (t.get("date") or "", t.get("supplier") or ""))
         return out
 
@@ -61,11 +55,7 @@ class Trucks:
         t["updated_at"] = now_iso()
         t["updated_by"] = by
         t.setdefault("history", []).append({"at": t["updated_at"], "by": by, "what": what})
-        path = os.path.join(self.dir, t["id"] + ".json")
-        tmp = f"{path}.{uuid.uuid4().hex[:6]}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(t, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        JsonFolder.of(self.dir).write(t["id"] + ".json", t)
         return t
 
     def in_week(self, monday: datetime.date) -> List[dict]:

@@ -246,7 +246,7 @@ class LaunchTab(ttk.Frame):
         self.deal, self.warehouse = d, False
         f = d.get("fields") or {}
         recs = [r for r in self.app.journal_cache() if r.get("deal_key") == d["key"]]
-        st = self.app.ctx.journal.deal_state(d["key"])
+        st = self.app.ctx.journal.known_state(d["key"])
         self.h_title.configure(text=d["title"] or d["client"] or "—")
         parts = []
         if d.get("client") and d["client"].lower() not in (d["title"] or "").lower():

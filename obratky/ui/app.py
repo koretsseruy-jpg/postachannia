@@ -10,6 +10,7 @@ from .. import APP_NAME, EXE_NAME, __version__, directions, service
 from ..config import APP_DIR, Settings
 from ..crm import CrmError, KeyCRM
 from ..deals import DealIndex
+from ..folder_cache import JsonFolder
 from ..journal import Journal
 from ..recognize import load_suppliers
 from . import theme
@@ -110,9 +111,63 @@ class App:
         self.ctx.suppliers = load_suppliers(overrides_path=self.overrides_path)
 
     def journal_cache(self):
+        """Записи журналу з пам'яті (без очікування сервера; сервер перевіряється у фоні)."""
         if self._jcache is None:
-            self._jcache = self.ctx.journal.all()
+            self._jcache = self.ctx.journal.known()
         return self._jcache
+
+    def deal_states(self) -> dict:
+        """Стани угод з пам'яті: {ключ угоди: стан}."""
+        return {s.get("deal_key"): s for s in self.ctx.journal.all_deal_states()}
+
+    # ---------- фонова перевірка сервера ----------
+    def check_server(self):
+        """У фоні перечитати змінені файли на сервері; якщо щось змінилося — перемалювати вкладку."""
+        if getattr(self, "_checking", False):
+            self._check_again = True
+            return
+        self._checking, self._check_again = True, False
+        journal = self.ctx.journal
+
+        def task(progress):
+            journal.records.scan()
+            journal.states.scan()
+            return JsonFolder.scan_all()
+
+        def done(version):
+            self._checking = False
+            if not getattr(self, "_offered", False):
+                self._offered = True
+                self.root.after(200, self._offer_report)
+            if version != getattr(self, "_seen_version", 0):   # сканування знайшло зміни
+                self._seen_version = version
+                self._jcache = None
+                self._render_current()
+            if self._check_again:
+                self.check_server()
+
+        def fail(e):
+            self._checking = False
+        self.worker.run(task, on_done=done, on_error=fail)
+
+    def _offer_report(self):
+        """Новий ПК: журнал і на сервері порожній — запропонувати перенести звіт постачання (один раз)."""
+        s = self.ctx.settings
+        if s.get("report_offer_done") or self.journal_cache():
+            return
+        from .common import ask
+        s["report_offer_done"] = True
+        s.save()
+        if ask(self.root, "Журнал порожній", "На цьому ПК журнал постачання ще порожній.\n\nПеренести в нього звіт "
+               "постачання (Excel)? Рядки аркуша «Запуск виправлено» стануть записами журналу; повторне "
+               "перенесення не дублює.", ("Обрати звіт…", "Пізніше")) == "Обрати звіт…":
+            self.show("settings")
+            self.settings_tab.import_report(s.get("report_path", ""))
+
+    def _tick(self):
+        """Раз на хвилину — подивитися, що внесли інші ПК."""
+        self.check_server()
+        self.root.after(60000, self._tick)
 
     def journal_changed(self):
         self._jcache = None
@@ -299,7 +354,12 @@ class App:
         self.statusbar.configure(text=text or "")
 
     def refresh_current(self):
-        self._jcache = None   # бачити, що внесли інші ПК (читання журналу кешоване за датою файлу — швидке)
+        """Миттєво показати те, що вже в пам'яті, а сервер перевірити у фоні."""
+        self._jcache = None
+        self._render_current()
+        self.check_server()
+
+    def _render_current(self):
         key = self.v_page.get()
         tab = self.pages.get(key)
         if tab is self.launch:
@@ -322,18 +382,11 @@ class App:
             self.show("settings")
             info(self.root, "Вітаю!", "Вкажіть у «Налаштуваннях», хто працює на цьому ПК, і перевірте папки. "
                                       "Ключ KeyCRM вводиться один раз.")
-        # новий ПК: журнал порожній — запропонувати перенести звіт постачання (один раз)
-        s = self.ctx.settings
-        if not s.get("report_offer_done") and not self.journal_cache():
-            from .common import ask
-            s["report_offer_done"] = True
-            s.save()
-            if ask(self.root, "Журнал порожній", "На цьому ПК журнал постачання ще порожній.\n\nПеренести в нього звіт "
-                   "постачання (Excel)? Рядки аркуша «Запуск виправлено» стануть записами журналу; повторне "
-                   "перенесення не дублює.", ("Обрати звіт…", "Пізніше")) == "Обрати звіт…":
-                self.show("settings")
-                self.settings_tab.import_report(s.get("report_path", ""))
+        if not self.ctx.journal.records.cached():
+            self.set_status("Перше читання журналу з сервера на цьому ПК — може тривати до хвилини, "
+                            "далі програма відкриватиметься миттєво.")
         self.refresh_current()
+        self.root.after(60000, self._tick)
         if self.ctx.crm:
             self.sync()
         else:
