@@ -22,6 +22,7 @@ from .arrivals_tab import ArrivalsTab
 from .journal_cards import JournalCardsTab
 from .tabs import AccountingTab, JournalTab, NotLaunchedTab, ReconcileTab, SettingsTab
 from .paint_tab import PaintTab
+from .pickup_tab import PickupTab
 from .reorders_tab import ReordersTab
 from .tracker_tab import TrackerTab
 
@@ -35,6 +36,7 @@ PAGES = [
     ("launch", "Запуск", "Знайдіть угоду, перетягніть файли обраток, перевірте — і «Зберегти».", ""),
     ("journal", "Журнал", "Усі обратки — замість Excel-звіту постачання.", ""),
     ("arrivals", "Приходи", "Що має приїхати з заводів і коли. Позначайте, що прийшло.", ""),
+    ("pickup", "Самовивіз", "Конструкції, які клієнт забирає сам: готується → готово до видачі → видано.", "\uE7B8"),
     ("notlaunched", "Не запущено", "Угоди в статусі запуску без обраток — для зборів.", ""),
     ("reorders", "Перезамовлення", "Реєстр перезамовлень (за чий рахунок) і дозамовлень.", "\uE72C"),
     ("paint", "Фарбування", "Що веземо на фарбування: треба завезти → завезено → забрати → забрали.", "\uE790"),
@@ -276,6 +278,7 @@ class App:
         self.launch = LaunchTab(stack, self)
         self.journal_tab = JournalCardsTab(stack, self)
         self.arrivals = ArrivalsTab(stack, self)
+        self.pickup = PickupTab(stack, self)
         self.notlaunched = NotLaunchedTab(stack, self)
         self.reorders = ReordersTab(stack, self)
         self.paint = PaintTab(stack, self)
@@ -284,7 +287,7 @@ class App:
         self.accounting = AccountingPage(stack, self)
         self.reconcile = ReconcileTab(stack, self)
         self.settings_tab = SettingsTab(stack, self)
-        self.pages = {"launch": self.launch, "journal": self.journal_tab, "arrivals": self.arrivals,
+        self.pages = {"launch": self.launch, "journal": self.journal_tab, "arrivals": self.arrivals, "pickup": self.pickup,
                       "notlaunched": self.notlaunched, "reorders": self.reorders, "paint": self.paint, "drawings": self.drawings, "templates": self.templates,
                       "accounting": self.accounting, "reconcile": self.reconcile, "settings": self.settings_tab}
         for p in self.pages.values():
