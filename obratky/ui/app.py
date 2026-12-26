@@ -206,9 +206,45 @@ class App:
             self.settings_tab.import_report(s.get("report_path", ""))
 
     def _tick(self):
-        """Раз на хвилину — подивитися, що внесли інші ПК."""
+        """Раз на хвилину — подивитися, що внесли інші ПК, і обмінятися з телефоном логіста."""
         self.check_server()
+        self.sync_phone()
         self.root.after(60000, self._tick)
+
+    def sync_phone(self, manual: bool = False):
+        """Телефон логіста: записати logist.json на Google Диск і внести відмітки з marks.json."""
+        folder = self.ctx.settings.get("mobile_dir")
+        if not folder or getattr(self, "_phone_busy", False):
+            return
+        from .. import mobile_sync
+        from .pickup_tab import Pickups
+        jf, user = self.ctx.journal.folder, self.ctx.user
+        records = self.journal_cache()
+        from .. import crm_links
+        pipes = {r["deal_key"]: (self.ctx.deals.get(r["deal_key"]) or {}).get("pipeline_id")
+                 for r in records if r.get("deal_key")}
+        links = lambda key: crm_links.url_for(jf, key, pipes.get(key)) or ""
+        self._phone_busy = True
+
+        def task(progress):
+            pk = Pickups(jf)
+            n = mobile_sync.apply_marks(jf, mobile_sync.read_marks(folder), user, pk)
+            mobile_sync.write(folder, mobile_sync.build(jf, records, pk.all(), links))
+            return n
+
+        def done(n):
+            self._phone_busy = False
+            if n:
+                self.set_status(f"З телефону логіста внесено відміток: {n}.")
+                self.check_server()
+            elif manual:
+                self.set_status("Телефон логіста: дані оновлено.")
+
+        def fail(e):
+            self._phone_busy = False
+            if manual:
+                info(self.root, "Телефон логіста", f"Не вдалося записати в «{folder}»: {e}")
+        self.worker.run(task, on_done=done, on_error=fail)
 
     def journal_changed(self):
         self._jcache = None

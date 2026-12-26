@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24361a">
+<title>Постачання · логіст</title>
+<style>
+  :root { --bg:#f3f5f0; --card:#fff; --text:#1d2618; --muted:#6b7563; --line:#dfe5d8; --accent:#4a7a2a; --head:#24361a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { position:sticky; top:0; z-index:5; background:var(--head); color:#fff; padding:calc(10px + env(safe-area-inset-top)) 14px 0; }
+  header h1 { font-size:17px; margin:0 0 2px; font-weight:600; }
+  header .upd { font-size:12px; opacity:.7; }
+  .tabs { display:flex; gap:4px; margin-top:10px; }
+  .tabs button { flex:1; background:none; border:0; color:#fff; opacity:.65; font:inherit; font-weight:600; padding:9px 0 11px; border-bottom:3px solid transparent; }
+  .tabs button.on { opacity:1; border-color:#9fd36b; }
+  .week { display:flex; align-items:center; justify-content:space-between; padding:10px 12px 4px; }
+  .week button { border:1px solid var(--line); background:#fff; border-radius:10px; width:40px; height:36px; font-size:18px; color:var(--text); }
+  .week b { font-size:15px; }
+  .days { display:flex; gap:6px; overflow-x:auto; padding:6px 12px 10px; scrollbar-width:none; }
+  .days::-webkit-scrollbar { display:none; }
+  .day { flex:0 0 auto; min-width:52px; text-align:center; background:#fff; border:1px solid var(--line); border-radius:12px; padding:6px 4px; }
+  .day small { display:block; color:var(--muted); font-size:12px; }
+  .day b { font-size:16px; }
+  .day i { display:block; height:6px; margin-top:3px; font-style:normal; }
+  .day i span { display:inline-block; width:6px; height:6px; border-radius:3px; margin:0 1px; }
+  .day.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .day.on small { color:#e8f3dc; }
+  .day.today:not(.on) { border-color:var(--accent); }
+  .filters { display:flex; gap:6px; overflow-x:auto; padding:0 12px 8px; scrollbar-width:none; }
+  .chip { flex:0 0 auto; border:1px solid var(--line); background:#fff; border-radius:16px; padding:5px 11px; font-size:13px; display:flex; align-items:center; gap:6px; }
+  .chip .dot { width:9px; height:9px; border-radius:5px; }
+  .chip.on { border-color:var(--text); font-weight:600; }
+  main { padding:0 12px calc(90px + env(safe-area-inset-bottom)); }
+  .dayhead { margin:14px 2px 6px; font-weight:600; color:var(--muted); font-size:13px; text-transform:uppercase; letter-spacing:.03em; }
+  .card { background:var(--card); border-radius:14px; padding:12px 12px 12px 16px; margin-bottom:8px; position:relative; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+  .card::before { content:""; position:absolute; left:0; top:10px; bottom:10px; width:4px; border-radius:0 3px 3px 0; background:var(--c); }
+  .card .top { display:flex; justify-content:space-between; gap:8px; }
+  .card .sup { font-weight:600; }
+  .card .time { font-weight:600; white-space:nowrap; }
+  .card .kind { color:var(--c); font-size:13px; font-weight:600; }
+  .card .line { font-size:13px; color:var(--muted); margin-top:2px; }
+  .card.done { opacity:.6; }
+  .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; background:#e3f4e8; color:#2e7a45; font-weight:600; margin-top:6px; }
+  .badge.wait { background:#fff3dd; color:#9a6400; }
+  .empty { text-align:center; color:var(--muted); padding:40px 20px; }
+  /* аркуш подробиць */
+  .sheet-bg { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:10; display:none; }
+  .sheet { position:fixed; left:0; right:0; bottom:0; z-index:11; background:#fff; border-radius:18px 18px 0 0; max-height:88vh; overflow:auto;
+           padding:8px 16px calc(16px + env(safe-area-inset-bottom)); transform:translateY(100%); transition:transform .2s; }
+  .sheet.open { transform:none; }
+  .sheet .grip { width:40px; height:4px; border-radius:2px; background:#ccd3c4; margin:4px auto 10px; }
+  .sheet h2 { margin:0 0 4px; font-size:18px; }
+  .row { display:flex; padding:7px 0; border-bottom:1px solid var(--line); font-size:14px; gap:10px; }
+  .row span:first-child { color:var(--muted); width:110px; flex:0 0 auto; }
+  .orders { margin:10px 0; }
+  .order { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .order a { color:#2f6fd6; text-decoration:none; font-size:13px; white-space:nowrap; border:1px solid #c9d8f4; border-radius:8px; padding:3px 8px; }
+  label.f { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input.f { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:#fafbf8; }
+  .two { display:flex; gap:8px; }
+  .two > div { flex:1; }
+  .btn { display:block; width:100%; border:0; border-radius:12px; padding:13px; font:inherit; font-weight:600; margin-top:10px; }
+  .btn.main { background:var(--accent); color:#fff; }
+  .btn.sec { background:#eef2ea; color:var(--text); }
+  .toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#1d2618; color:#fff;
+           padding:10px 16px; border-radius:12px; font-size:14px; z-index:20; display:none; max-width:90vw; }
+  .demo { background:#fff3dd; color:#7a5200; font-size:12px; padding:6px 12px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Постачання · логіст</h1>
+  <div class="upd" id="upd">завантаження…</div>
+  <div class="tabs"><button class="on" data-tab="cal">Машини</button><button data-tab="pick">Самовивіз</button></div>
+</header>
+<div class="demo" id="demo" hidden>Демо: приклад даних. Справжні дані — після встановлення (mobile/README.md).</div>
+<section id="cal">
+  <div class="week"><button id="prev">‹</button><b id="wk"></b><button id="next">›</button></div>
+  <div class="days" id="days"></div>
+  <div class="filters" id="filters"></div>
+</section>
+<main id="list"></main>
+<div class="sheet-bg" id="bg"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const DEMO = (() => {
+  const d = n => { const x = new Date(); const w = (x.getDay() + 6) % 7; x.setDate(x.getDate() - w + n); return x.toISOString().slice(0, 10); };
+  const kinds = { warehouse:["На склад","#2e9d57"], address:["Адресна доставка","#2f6fd6"], to_warehouse:["Доставка на склад","#e8822a"],
+                  np:["Нова пошта","#d7262e"], sat:["САТ","#6f4fc9"] };
+  const T = (id, date, kind, o) => Object.assign({ id, date, kind, kind_name:kinds[kind][0], color:kinds[kind][1], supplier:"", time:"",
+      customer:"", address:"", ttn:"", recipient:"", note:"", done:"", orders:[] }, o);
+  return { updated_at:new Date().toISOString(), kinds, pickups:[
+      { id:"p1", client:"Скиба Ігор", phone:"+380 67 000 00 00", what:"Двері скляні, 2 полотна", place:"Склад, стелаж 3", pickup_date:d(2), stage:"готово до видачі", who_picks:"" },
+      { id:"p2", client:"Бондар Петро", phone:"", what:"Перила, 3 секції", place:"", pickup_date:d(4), stage:"готується", who_picks:"водій Олег" } ],
+    trucks:[
+      T("t1", d(0), "warehouse", { supplier:"Контракт 61 (скло)", time:"09:00 – 11:00", orders:[{number:"165886", client:"Коваль Олена", what:"скло"}, {number:"165890", client:"Мельник Ірина", what:"скло"}] }),
+      T("t2", d(1), "address", { supplier:"Контракт 61 (скло)", time:"09:00 – 11:00", customer:"ЛСТМ Скиба Ігор", address:"вул. Рівненська, 3 секція, 9 поверх", orders:[{number:"165886", client:"Скиба Ігор", what:"скло"}] }),
+      T("t3", d(2), "to_warehouse", { supplier:"Метр на метр", time:"12:00 – 14:00", orders:[{number:"166001", client:"Ткаченко", what:"фурнітура"}] }),
+      T("t4", d(3), "np", { supplier:"Склоресурс", ttn:"20450000123456", recipient:"Марія Д.", time:"після 14:00" }),
+      T("t5", d(4), "sat", { supplier:"Термопласт", ttn:"", recipient:"склад Aneta" }),
+      T("t6", d(-3), "warehouse", { supplier:"Склоресурс", time:"10:00", done:d(-3) }) ], pending:[] };
+})();
+
+const hasGAS = typeof google !== "undefined" && google.script && google.script.run;
+const call = (fn, ...a) => new Promise((ok, no) => {
+  if (!hasGAS) { if (fn === "addMark") { DATA.pending.push(Object.assign({ mid:"demo" + Date.now(), at:new Date().toISOString() }, a[0])); return ok("demo"); } return ok(DEMO); }
+  google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...a);
+});
+
+const $ = s => document.querySelector(s);
+const DAYS = ["Пн","Вт","Ср","Чт","Пт","Сб","Нд"];
+const iso = x => x.toISOString().slice(0, 10);
+const fmt = s => s ? s.slice(8, 10) + "." + s.slice(5, 7) : "";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+let DATA = null, tab = "cal", monday = null, day = null, kind = "";
+
+function mondayOf(d) { const x = new Date(d); x.setHours(12); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; }
+function toast(t) { const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = "none", 2600); }
+
+/** машина з урахуванням відміток, які ПК ще не вніс */
+function view(t) {
+  const v = Object.assign({}, t);
+  for (const m of DATA.pending) if (m.type === "truck" && m.id === t.id) {
+    if (m.done && !v.done) v.done = m.at.slice(0, 10);
+    for (const k of ["ttn","recipient","note"]) if (k in m) v[k] = m[k];
+    if ("time_from" in m || "time_to" in m) v.time = [m.time_from, m.time_to].filter(Boolean).join(" – ");
+  }
+  return v;
+}
+
+async function load() {
+  try {
+    DATA = await call("getData");
+  } catch (e) { $("#list").innerHTML = `<div class="empty">Не вдалося завантажити: ${esc(e.message || e)}</div>`; return; }
+  $("#demo").hidden = hasGAS;
+  const u = new Date(DATA.updated_at);
+  $("#upd").textContent = "дані з ПК: " + u.toLocaleString("uk-UA", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" });
+  if (!monday) { monday = mondayOf(new Date()); day = iso(new Date()); }
+  render();
+}
+
+function render() {
+  $("#cal").style.display = tab === "cal" ? "" : "none";
+  tab === "cal" ? renderCal() : renderPick();
+}
+
+function renderCal() {
+  const sun = new Date(monday); sun.setDate(sun.getDate() + 6);
+  $("#wk").textContent = `${fmt(iso(monday))} – ${fmt(iso(sun))}`;
+  const trucks = DATA.trucks.map(view).filter(t => !kind || t.kind === kind);
+  const todayIso = iso(new Date());
+  let html = "";
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday); d.setDate(d.getDate() + i); const di = iso(d);
+    const dots = trucks.filter(t => t.date === di).slice(0, 4).map(t => `<span style="background:${t.color}"></span>`).join("");
+    html += `<div class="day${di === day ? " on" : ""}${di === todayIso ? " today" : ""}" data-d="${di}"><small>${DAYS[i]}</small><b>${d.getDate()}</b><i>${dots}</i></div>`;
+  }
+  $("#days").innerHTML = html;
+  $("#filters").innerHTML = `<div class="chip${kind ? "" : " on"}" data-k="">Усі</div>` + Object.entries(DATA.kinds).map(([k, [n, c]]) =>
+    `<div class="chip${kind === k ? " on" : ""}" data-k="${k}"><span class="dot" style="background:${c}"></span>${esc(n)}</div>`).join("");
+  // список: вибраний день, далі решта тижня
+  const wk = trucks.filter(t => t.date >= iso(monday) && t.date <= iso(sun));
+  const order = [...new Set([day, ...wk.map(t => t.date).sort()])].filter(d => d >= iso(monday) && d <= iso(sun));
+  let out = "";
+  for (const d of order) {
+    const list = wk.filter(t => t.date === d);
+    if (!list.length && d !== day) continue;
+    const dd = new Date(d + "T12:00");
+    out += `<div class="dayhead">${DAYS[(dd.getDay() + 6) % 7]} ${fmt(d)}${d === todayIso ? " · сьогодні" : ""}</div>`;
+    out += list.length ? list.map(card).join("") : `<div class="empty" style="padding:14px">Машин немає</div>`;
+  }
+  $("#list").innerHTML = out || `<div class="empty">Цього тижня машин немає</div>`;
+}
+
+function card(t) {
+  const carrier = t.kind === "np" || t.kind === "sat";
+  const lines = [];
+  if (t.kind === "address") { if (t.customer) lines.push(esc(t.customer)); if (t.address) lines.push(esc(t.address)); }
+  if (carrier) { lines.push(t.ttn ? "ТТН " + esc(t.ttn) : "ТТН ще немає"); if (t.recipient) lines.push("на кого: " + esc(t.recipient)); }
+  if (t.orders.length) lines.push("№" + t.orders.slice(0, 3).map(o => esc(o.number)).join(", №") + (t.orders.length > 3 ? ` +${t.orders.length - 3}` : ""));
+  return `<div class="card${t.done ? " done" : ""}" style="--c:${t.color}" data-t="${t.id}">
+    <div class="top"><div><div class="sup">${esc(t.supplier || t.kind_name)}</div><div class="kind">${esc(t.kind_name)}</div></div><div class="time">${esc(t.time)}</div></div>
+    ${lines.map(l => `<div class="line">${l}</div>`).join("")}
+    ${t.done ? `<span class="badge">✓ прийнято ${fmt(t.done)}</span>` : ""}</div>`;
+}
+
+function renderPick() {
+  const items = DATA.pickups.filter(p => !DATA.pending.some(m => m.type === "pickup" && m.id === p.id));
+  $("#list").innerHTML = items.length ? `<div class="dayhead">Чекають видачі</div>` + items.map(p => `
+    <div class="card" style="--c:${p.stage === "готово до видачі" ? "#4a7a2a" : "#8a96a3"}" data-p="${p.id}">
+      <div class="top"><div class="sup">${esc(p.client)}</div><div class="time">${fmt(p.pickup_date)}</div></div>
+      <div class="line">${esc(p.what)}</div>${p.place ? `<div class="line">де: ${esc(p.place)}</div>` : ""}
+      <span class="badge${p.stage === "готово до видачі" ? "" : " wait"}">${esc(p.stage)}</span></div>`).join("")
+    : `<div class="empty">Нічого не чекає на самовивіз</div>`;
+}
+
+function openSheet(html) { $("#sheet").innerHTML = `<div class="grip"></div>` + html; $("#bg").style.display = "block"; requestAnimationFrame(() => $("#sheet").classList.add("open")); }
+function closeSheet() { $("#sheet").classList.remove("open"); $("#bg").style.display = "none"; }
+
+function openTruck(id) {
+  const t = view(DATA.trucks.find(x => x.id === id));
+  const carrier = t.kind === "np" || t.kind === "sat";
+  const rows = [["Тип", t.kind_name], ["Постачальник", t.supplier], ["Замовник", t.customer], ["Адреса", t.address], ["Час", t.time], ["Примітка", t.note]]
+    .filter(r => r[1]).map(r => `<div class="row"><span>${r[0]}</span><span>${esc(r[1])}</span></div>`).join("");
+  const orders = t.orders.map(o => `<div class="order"><div><b>№${esc(o.number)}</b> ${esc(o.client)}${o.what ? " · " + esc(o.what) : ""}${o.arrived ? " ✓" : ""}</div>
+    ${o.crm ? `<a href="${esc(o.crm)}" target="_blank" rel="noopener">в CRM ↗</a>` : ""}</div>`).join("");
+  const [tf, tt] = (t.time || "").split("–").map(s => s.trim());
+  openSheet(`<h2>${DAYS[(new Date(t.date + "T12:00").getDay() + 6) % 7]} ${fmt(t.date)} · ${esc(t.supplier || t.kind_name)}</h2>${rows}
+    ${orders ? `<div class="orders"><label class="f">Замовлення у поставці</label>${orders}</div>` : ""}
+    ${carrier ? `<label class="f">ТТН</label><input class="f" id="f_ttn" inputmode="numeric" value="${esc(t.ttn)}">
+      <label class="f">На кого (отримувач)</label><input class="f" id="f_rec" value="${esc(t.recipient)}">` : ""}
+    <div class="two"><div><label class="f">Час з</label><input class="f" id="f_from" type="time" value="${esc(/^\d\d:\d\d$/.test(tf) ? tf : "")}"></div>
+      <div><label class="f">до</label><input class="f" id="f_to" type="time" value="${esc(/^\d\d:\d\d$/.test(tt || "") ? tt : "")}"></div></div>
+    <label class="f">Примітка</label><input class="f" id="f_note" value="${esc(t.note)}">
+    ${t.done ? "" : `<button class="btn main" data-act="done">✓ Машину прийнято</button>`}
+    <button class="btn sec" data-act="save">Зберегти зміни</button>`);
+  $("#sheet").onclick = async e => {
+    const act = e.target.dataset.act; if (!act) return;
+    // лише те, що змінили на телефоні — решту на ПК не чіпаємо
+    const m = { type:"truck", id };
+    const put = (k, now, was) => { if (now !== (was || "")) m[k] = now; };
+    put("note", $("#f_note").value.trim(), t.note);
+    if ($("#f_from").value + $("#f_to").value !== [tf, tt].filter(x => /^\d\d:\d\d$/.test(x || "")).join("")) {
+      m.time_from = $("#f_from").value; m.time_to = $("#f_to").value; }
+    if (carrier) { put("ttn", $("#f_ttn").value.replace(/\s+/g, ""), t.ttn); put("recipient", $("#f_rec").value.trim(), t.recipient); }
+    if (act === "done") m.done = true;
+    e.target.disabled = true;
+    try { const r = await call("addMark", Object.assign({}, m)); m.mid = r; m.at = new Date().toISOString(); if (hasGAS) DATA.pending.push(m);
+          closeSheet(); render(); toast(act === "done" ? "Відмічено: прийнято. На ПК з’явиться протягом хвилини." : "Збережено."); }
+    catch (err) { e.target.disabled = false; toast("Не збереглося: " + (err.message || err)); }
+  };
+}
+
+function openPickup(id) {
+  const p = DATA.pickups.find(x => x.id === id);
+  const rows = [["Клієнт", p.client], ["Телефон", p.phone], ["Що", p.what], ["Де лежить", p.place], ["Коли забере", fmt(p.pickup_date)], ["Хто забирає", p.who_picks]]
+    .filter(r => r[1]).map(r => `<div class="row"><span>${r[0]}</span><span>${r[0] === "Телефон" ? `<a href="tel:${esc(r[1].replace(/\s/g, ""))}">${esc(r[1])}</a>` : esc(r[1])}</span></div>`).join("");
+  openSheet(`<h2>Самовивіз</h2>${rows}<label class="f">Хто забрав (ім’я, авто)</label><input class="f" id="f_who" value="${esc(p.who_picks || p.client)}">
+    <button class="btn main" data-act="give">✓ Видано</button>`);
+  $("#sheet").onclick = async e => {
+    if (e.target.dataset.act !== "give") return;
+    e.target.disabled = true;
+    const m = { type:"pickup", id, stage:"видано", issued_to:$("#f_who").value.trim() };
+    try { await call("addMark", Object.assign({}, m)); m.at = new Date().toISOString(); if (hasGAS) DATA.pending.push(m); closeSheet(); render(); toast("Видано."); }
+    catch (err) { e.target.disabled = false; toast("Не збереглося: " + (err.message || err)); }
+  };
+}
+
+document.addEventListener("click", e => {
+  const tb = e.target.closest(".tabs button");
+  if (tb) { document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b === tb)); tab = tb.dataset.tab; render(); return; }
+  const d = e.target.closest(".day"); if (d) { day = d.dataset.d; render(); return; }
+  const ch = e.target.closest(".chip"); if (ch) { kind = ch.dataset.k; render(); return; }
+  const c = e.target.closest(".card[data-t]"); if (c) return openTruck(c.dataset.t);
+  const p = e.target.closest(".card[data-p]"); if (p) return openPickup(p.dataset.p);
+});
+$("#bg").onclick = closeSheet;
+$("#prev").onclick = () => { monday.setDate(monday.getDate() - 7); day = iso(monday); render(); };
+$("#next").onclick = () => { monday.setDate(monday.getDate() + 7); day = iso(monday); render(); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && hasGAS) load(); });
+load();
+</script>
+</body>
+</html>

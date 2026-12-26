@@ -603,6 +603,19 @@ class SettingsTab(ttk.Frame):
                   foreground=C_MUTED, font=FONT_S, wraplength=px(620), justify="left").grid(
             row=17, column=1, columnspan=2, sticky="w")
 
+        # телефон логіста: обмін через папку на Google Диску
+        ttk.Separator(pc).grid(row=18, column=0, columnspan=3, sticky="ew", pady=14)
+        ttk.Label(pc, text="Телефон логіста (папка на Google Диску)").grid(row=19, column=0, sticky="w", pady=4, padx=(0, 10))
+        self.v_mobile = tk.StringVar(value=s.get("mobile_dir") or "")
+        ttk.Entry(pc, textvariable=self.v_mobile, width=52).grid(row=19, column=1, sticky="w", pady=4)
+        ttk.Button(pc, text="Обрати…", command=lambda: self._browse(self.v_mobile)).grid(row=19, column=2, padx=6)
+        mf = ttk.Frame(pc)
+        mf.grid(row=20, column=1, columnspan=2, sticky="w")
+        ttk.Button(mf, text="Оновити телефон зараз", command=lambda: app.sync_phone(manual=True)).pack(side="left")
+        ttk.Label(pc, text="Лише на одному ПК. Раз на хвилину сюди пишеться logist.json (машини, самовивіз), а "
+                           "відмітки логіста з телефону (прийнято, ТТН) вносяться в журнал.",
+                  foreground=C_MUTED, font=FONT_S, wraplength=px(620), justify="left").grid(row=21, column=1, columnspan=2, sticky="w")
+
         # ---- хто що запускає ----
         self._build_team()
 
@@ -740,7 +753,8 @@ class SettingsTab(ttk.Frame):
         s.update({"user": self.v_user.get().strip(), "journal_dir": self.v_journal.get().strip(),
                   "files_root": self.v_files.get().strip(), "accounting_dir": self.v_acc.get().strip(), "sync_days": days,
                   "report_path": self.v_report.get().strip(), "mirror_enabled": bool(self.v_mirror_on.get()),
-                  "mirror_path": self.v_mirror.get().strip(), "update_dir": self.v_upd.get().strip()})
+                  "mirror_path": self.v_mirror.get().strip(), "update_dir": self.v_upd.get().strip(),
+                  "mobile_dir": self.v_mobile.get().strip()})
         if self.v_key.get().strip():
             s.set_api_key(self.v_key.get())
             self.v_key.set("")
@@ -782,7 +796,8 @@ class SettingsTab(ttk.Frame):
         self.v_mirror.set(os.path.join(folder, "Звіт постачання (з програми).xlsx"))
         self.v_mirror_on.set(True)
         self.v_acc.set(os.path.join(folder, "Бухгалтерія"))
-        self.status.configure(text=f"Звіт і бухгалтерія → «{folder}». Натисніть «Зберегти налаштування». "
+        self.v_mobile.set(os.path.join(folder, "Телефон логіста"))
+        self.status.configure(text=f"Звіт, бухгалтерія і телефон логіста → «{folder}». Натисніть «Зберегти налаштування». "
                                    "Вмикайте дублювання звіту лише на одному ПК — інакше Google Диск робитиме копії-конфлікти.")
 
     def _mirror_now(self):
