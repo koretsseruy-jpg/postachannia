@@ -1,0 +1,41 @@
+# Збірка інсталятора на GitHub: Actions → «Build installer» → Run workflow (або тег v0.5.0).
+# Результат: Postachannia-Setup-<версія>.exe — у «Artifacts» запуску (і в Releases для тегу).
+name: Build installer
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: Python packages
+        run: python -m pip install pyinstaller openpyxl xlrd pymupdf pillow tkinterdnd2
+      - name: Tesseract OCR + Ukrainian
+        shell: pwsh
+        run: |
+          choco install tesseract -y --no-progress
+          $td = "C:\Program Files\Tesseract-OCR\tessdata"
+          Invoke-WebRequest https://github.com/tesseract-ocr/tessdata_fast/raw/main/ukr.traineddata -OutFile "$td\ukr.traineddata"
+          if (-not (Test-Path "$td\osd.traineddata")) {
+            Invoke-WebRequest https://github.com/tesseract-ocr/tessdata_fast/raw/main/osd.traineddata -OutFile "$td\osd.traineddata" }
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1 -Tess "C:\Program Files\Tesseract-OCR"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Postachannia-Setup
+          path: release/*.exe
+      - name: Release (for tags)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe

@@ -152,6 +152,45 @@ class App:
             self._checking = False
         self.worker.run(task, on_done=done, on_error=fail)
 
+    # ---------- оновлення ----------
+    def update_dir(self) -> str:
+        from .. import updater
+        return self.ctx.settings.get("update_dir") or updater.default_dir(self.ctx.journal.folder)
+
+    def check_update(self, manual: bool = False):
+        """У фоні подивитися папку оновлень; якщо є новіша версія — запропонувати встановити."""
+        from .. import updater
+        if updater.running_from_source() and not manual:
+            return
+        folder = self.update_dir()
+
+        def done(found):
+            if not found:
+                if manual:
+                    info(self.root, "Оновлення", f"У вас остання версія ({__version__}).")
+                return
+            if not manual and getattr(self, "_update_declined", None) == found["version"]:
+                return
+            from .common import ask
+            text = (f"Є нова версія «{APP_NAME}»: {found['version']} (у вас {__version__}).\n\n"
+                    + (found["notes"] + "\n\n" if found["notes"] else "")
+                    + "Програма закриється приблизно на хвилину, встановить оновлення і відкриється знову. "
+                      "Усе внесене вже збережено.")
+            if ask(self.root, "Оновлення", text, ("Оновити зараз", "Пізніше")) == "Оновити зараз":
+                try:
+                    updater.install(found)
+                except OSError as e:
+                    info(self.root, "Не вдалося оновити", str(e))
+                    return
+                self.root.after(500, self.root.destroy)
+            else:
+                self._update_declined = found["version"]
+        self.worker.run(lambda p: updater.available(folder), on_done=done, on_error=lambda e: None)
+
+    def _update_tick(self):
+        self.check_update()
+        self.root.after(3600 * 1000, self._update_tick)
+
     def _offer_report(self):
         """Новий ПК: журнал і на сервері порожній — запропонувати перенести звіт постачання (один раз)."""
         s = self.ctx.settings
@@ -439,6 +478,7 @@ class App:
                             "далі програма відкриватиметься миттєво.")
         self.refresh_current()
         self.root.after(60000, self._tick)
+        self.root.after(8000, self._update_tick)
         if self.ctx.crm:
             self.sync()
         else:

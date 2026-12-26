@@ -581,9 +581,27 @@ class SettingsTab(ttk.Frame):
         mb = ttk.Frame(pc)
         mb.grid(row=13, column=1, columnspan=2, sticky="w")
         ttk.Button(mb, text="Оновити звіт зараз", command=self._mirror_now).pack(side="left")
+        ttk.Button(mb, text="На Google Диск", command=self._to_gdrive).pack(side="left", padx=(8, 0))
         ttk.Label(mb, text="  файл перезаписується з журналу за кілька секунд після кожної зміни (той самий формат, "
                            "що й звіт). Якщо вказати сам звіт — правки, зроблені в ньому вручну, буде перезаписано.",
                   foreground=C_MUTED, font=FONT_S, wraplength=px(620), justify="left").pack(side="left")
+
+        # оновлення програми: один інсталятор у спільній папці — усі ПК пропонують «Оновити»
+        ttk.Separator(pc).grid(row=14, column=0, columnspan=3, sticky="ew", pady=14)
+        from .. import __version__
+        ttk.Label(pc, text=f"Оновлення (зараз версія {__version__})").grid(row=15, column=0, sticky="w", pady=4, padx=(0, 10))
+        self.v_upd = tk.StringVar(value=s.get("update_dir") or "")
+        ue = ttk.Entry(pc, textvariable=self.v_upd, width=52)
+        ue.grid(row=15, column=1, sticky="w", pady=4)
+        ttk.Button(pc, text="Обрати…", command=lambda: self._browse(self.v_upd)).grid(row=15, column=2, padx=6)
+        ub = ttk.Frame(pc)
+        ub.grid(row=16, column=1, columnspan=2, sticky="w")
+        ttk.Button(ub, text="Перевірити оновлення", command=lambda: app.check_update(manual=True)).pack(side="left")
+        ttk.Button(ub, text="Опублікувати оновлення…", command=self.publish_update).pack(side="left", padx=8)
+        ttk.Label(pc, text="Порожньо — папка «_оновлення» в папці журналу. «Опублікувати» — обрати "
+                           "Postachannia-Setup-<версія>.exe: усі ПК запропонують оновитися самі.",
+                  foreground=C_MUTED, font=FONT_S, wraplength=px(620), justify="left").grid(
+            row=17, column=1, columnspan=2, sticky="w")
 
         # ---- хто що запускає ----
         self._build_team()
@@ -619,6 +637,21 @@ class SettingsTab(ttk.Frame):
 
         self.status = ttk.Label(self, text="", foreground=C_MUTED, wraplength=1000)
         self.status.grid(row=1, column=0, sticky="w", pady=(10, 0))
+
+    def publish_update(self):
+        from .. import updater
+        p = filedialog.askopenfilename(parent=self.app.root, title="Інсталятор нової версії",
+                                       filetypes=[("Інсталятор", "Postachannia-Setup-*.exe"), ("Програми", "*.exe")])
+        if not p:
+            return
+        folder = self.v_upd.get().strip() or self.app.update_dir()
+        try:
+            ver = updater.publish(p, folder, by=self.app.ctx.user)
+        except (OSError, ValueError) as e:
+            info(self.app.root, "Не вдалося опублікувати", str(e))
+            return
+        self.status.configure(text=f"Версію {ver} опубліковано в «{folder}». Інші ПК запропонують оновитися "
+                                   "протягом години або при наступному запуску.")
 
     # ---------- хто що запускає ----------
     def _people(self) -> List[str]:
@@ -707,7 +740,7 @@ class SettingsTab(ttk.Frame):
         s.update({"user": self.v_user.get().strip(), "journal_dir": self.v_journal.get().strip(),
                   "files_root": self.v_files.get().strip(), "accounting_dir": self.v_acc.get().strip(), "sync_days": days,
                   "report_path": self.v_report.get().strip(), "mirror_enabled": bool(self.v_mirror_on.get()),
-                  "mirror_path": self.v_mirror.get().strip()})
+                  "mirror_path": self.v_mirror.get().strip(), "update_dir": self.v_upd.get().strip()})
         if self.v_key.get().strip():
             s.set_api_key(self.v_key.get())
             self.v_key.set("")
@@ -735,6 +768,22 @@ class SettingsTab(ttk.Frame):
                                          filetypes=[("Excel", "*.xlsx")], confirmoverwrite=False)
         if p:
             self.v_mirror.set(os.path.normpath(p))
+
+    def _to_gdrive(self):
+        """Звіт і папку бухгалтерії — у «Мій диск» Google Диска: доступ з будь-якого ПК і телефону."""
+        from .. import gdrive
+        folder = gdrive.default_folder()
+        if not folder:
+            info(self.app.root, "Google Диск не знайдено",
+                 "На цьому ПК немає програми «Google Drive для комп'ютера» (диск G: «Мій диск»).\n\n"
+                 "Встановіть її з google.com/drive/download, увійдіть у спільний акаунт фірми — і натисніть ще раз. "
+                 "Або оберіть папку вручну кнопкою «Обрати…».")
+            return
+        self.v_mirror.set(os.path.join(folder, "Звіт постачання (з програми).xlsx"))
+        self.v_mirror_on.set(True)
+        self.v_acc.set(os.path.join(folder, "Бухгалтерія"))
+        self.status.configure(text=f"Звіт і бухгалтерія → «{folder}». Натисніть «Зберегти налаштування». "
+                                   "Вмикайте дублювання звіту лише на одному ПК — інакше Google Диск робитиме копії-конфлікти.")
 
     def _mirror_now(self):
         s = self.app.ctx.settings
