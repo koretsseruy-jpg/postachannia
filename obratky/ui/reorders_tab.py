@@ -99,6 +99,7 @@ class ReordersTab(ttk.Frame):
         actions = []
         if r.get("deal_key"):
             actions.append(("Відкрити угоду", lambda k=r["deal_key"]: self.app.open_deal(k)))
+            actions.append(("в CRM ↗", lambda k=r["deal_key"]: self.app.open_in_crm(k)))
         return {"id": r["id"], "title": f"{'↻' if re_order else '+'} {r.get('order_type')} · {r.get('supplier') or '—'}",
                 "sub": sub, "right": f"{fmt_money(r.get('sum_uah'))} грн" if r.get("sum_uah") else "—",
                 "right_sub": (r.get("fault") or "") if re_order else "дозамовлення",

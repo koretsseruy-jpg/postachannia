@@ -10,6 +10,8 @@ import os
 import uuid
 from typing import Dict, List, Optional
 
+from .folder_cache import JsonFolder
+
 STATUSES = ["в роботі", "очікує оплату", "уточнення", "обратка на погодженні", "перезаміри", "креслення",
             "дороблюють ремонт", "на приході", "недовіз", "прийнято"]
 RED_STATUSES = {"уточнення", "обратка на погодженні", "перезаміри", "креслення", "дороблюють ремонт"}
@@ -100,36 +102,24 @@ class Journal:
         self.deal_dir = os.path.join(folder, "deals")
         os.makedirs(self.rec_dir, exist_ok=True)
         os.makedirs(self.deal_dir, exist_ok=True)
-        self._cache: Dict[str, tuple] = {}   # шлях → (mtime, size, record)
+        # кеш папок: файл читається лише коли змінився; між запусками — знімок на цьому ПК
+        self.records = JsonFolder.of(self.rec_dir)
+        self.states = JsonFolder.of(self.deal_dir)
 
     # ---------- записи ----------
-    def all(self, include_replaced: bool = False) -> List[dict]:
-        out, seen = [], set()
-        # scandir віддає дату й розмір файлу разом зі списком папки (на Windows — без окремого запиту
-        # на кожен файл), тож 2500 записів читаються за кілька мілісекунд, а з сервера — без сотень звернень
-        for entry in os.scandir(self.rec_dir):
-            if not entry.name.endswith(".json"):
-                continue
-            path = entry.path
-            seen.add(path)
-            try:
-                st = entry.stat()
-                cached = self._cache.get(path)
-                if cached and cached[0] == st.st_mtime and cached[1] == st.st_size:
-                    rec = cached[2]
-                else:
-                    with open(path, encoding="utf-8") as f:
-                        rec = json.load(f)
-                    self._cache[path] = (st.st_mtime, st.st_size, rec)
-            except (OSError, ValueError):
-                continue
-            if include_replaced or not rec.get("replaced"):
-                out.append(rec)
-        for p in list(self._cache):
-            if p not in seen:
-                del self._cache[p]
+    @staticmethod
+    def _filter_sort(recs: List[dict], include_replaced: bool) -> List[dict]:
+        out = [r for r in recs if include_replaced or not r.get("replaced")]
         out.sort(key=lambda r: (r.get("launch_date") or "", r.get("created_at") or ""))
         return out
+
+    def all(self, include_replaced: bool = False) -> List[dict]:
+        """Перевірити сервер (у фоні або коли точно треба свіже) і повернути всі записи."""
+        return self._filter_sort(self.records.scan(), include_replaced)
+
+    def known(self, include_replaced: bool = False) -> List[dict]:
+        """Записи без очікування сервера: з пам'яті / знімка (для відмальовування вкладок)."""
+        return self._filter_sort(self.records.items(), include_replaced)
 
     def get(self, rec_id: str) -> Optional[dict]:
         path = os.path.join(self.rec_dir, rec_id + ".json")
@@ -142,7 +132,7 @@ class Journal:
         rec["updated_at"] = now_iso()
         rec["updated_by"] = by
         rec.setdefault("history", []).append({"at": rec["updated_at"], "by": by, "what": what})
-        self._write(os.path.join(self.rec_dir, rec["id"] + ".json"), rec)
+        self.records.write(rec["id"] + ".json", rec)
         return rec
 
     def save_many(self, recs: List[dict], by: str, what: str) -> None:
@@ -150,7 +140,7 @@ class Journal:
             self.save(r, by, what)
 
     def for_deal(self, deal_key: str) -> List[dict]:
-        return [r for r in self.all() if r.get("deal_key") == deal_key]
+        return [r for r in self.known() if r.get("deal_key") == deal_key]
 
     def duplicates(self, supplier: str, number: str, sha256: str = "", exclude_id: str = "") -> List[dict]:
         out = []
@@ -164,8 +154,13 @@ class Journal:
         return out
 
     # ---------- стан угоди ----------
+    @staticmethod
+    def _state_name(deal_key: str) -> str:
+        return deal_key.replace(":", "_") + ".json"
+
     def deal_state(self, deal_key: str) -> dict:
-        path = os.path.join(self.deal_dir, deal_key.replace(":", "_") + ".json")
+        """Стан угоди з сервера (один файл) — перед зміною стану."""
+        path = os.path.join(self.deal_dir, self._state_name(deal_key))
         if os.path.isfile(path):
             try:
                 with open(path, encoding="utf-8") as f:
@@ -174,21 +169,25 @@ class Journal:
                 pass
         return {"deal_key": deal_key}
 
+    def known_state(self, deal_key: str) -> dict:
+        """Стан угоди з пам'яті — для показу."""
+        return dict(self.states.get(self._state_name(deal_key)) or {"deal_key": deal_key})
+
     def all_deal_states(self) -> List[dict]:
-        out = []
-        for name in os.listdir(self.deal_dir):
-            if name.endswith(".json"):
-                try:
-                    with open(os.path.join(self.deal_dir, name), encoding="utf-8") as f:
-                        out.append(json.load(f))
-                except (OSError, ValueError):
-                    pass
-        return out
+        """Стани всіх угод з пам'яті (сервер перевіряється у фоні — scan_states)."""
+        return self.states.items()
+
+    def scan_states(self) -> List[dict]:
+        return self.states.scan()
 
     def save_deal_state(self, state: dict, by: str, what: str) -> None:
         state["updated_at"] = now_iso()
         state.setdefault("history", []).append({"at": state["updated_at"], "by": by, "what": what})
-        self._write(os.path.join(self.deal_dir, state["deal_key"].replace(":", "_") + ".json"), state)
+        self.states.write(self._state_name(state["deal_key"]), state)
+
+    def save_snapshots(self) -> None:
+        self.records.save_snapshot()
+        self.states.save_snapshot()
 
     # ---------- службове ----------
     @staticmethod

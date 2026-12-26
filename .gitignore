@@ -13,3 +13,6 @@ tests/*.txt
 tests/*.json
 tests/*.md
 tests/text/
+dist/
+dist_next/
+release/

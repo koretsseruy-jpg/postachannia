@@ -87,6 +87,7 @@ class JournalCardsTab(JournalTab):
             actions.append(("Показати файл", lambda p=r["files"][0]["server_path"]: show_in_folder(p)))
         if r.get("deal_key"):
             actions.append(("Відкрити угоду", lambda k=r["deal_key"]: self.app.open_deal(k)))
+            actions.append(("в CRM ↗", lambda k=r["deal_key"]: self.app.open_in_crm(k)))
         actions.append(("Позначити як замінену", lambda i=r["id"]: self._replace(i)))
         dates = [f"запущено {fmt_date(r.get('launch_date'))}" if r.get("launch_date") else "",
                  f"готовність {fmt_date(r.get('ready_date'))}" if r.get("ready_date") else "готовність —"]

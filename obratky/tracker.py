@@ -10,6 +10,7 @@ import shutil
 import uuid
 from typing import Dict, List, Optional
 
+from .folder_cache import JsonFolder
 from .journal import now_iso, today
 from .storage import clean
 
@@ -56,17 +57,9 @@ class Tracker:
         item.update(kw)
         return item
 
-    def all(self) -> List[dict]:
-        out = []
-        for name in os.listdir(self.dir):
-            if name.endswith(".json"):
-                try:
-                    with open(os.path.join(self.dir, name), encoding="utf-8") as f:
-                        it = json.load(f)
-                except (OSError, ValueError):
-                    continue
-                if not it.get("deleted"):
-                    out.append(it)
+    def all(self, fresh: bool = False) -> List[dict]:
+        jf = JsonFolder.of(self.dir)
+        out = [it for it in (jf.scan() if fresh else jf.items()) if not it.get("deleted")]
         out.sort(key=lambda it: it.get("created_at") or "")
         return out
 
@@ -77,11 +70,7 @@ class Tracker:
         item["updated_at"] = now_iso()
         item["updated_by"] = by
         item.setdefault("history", []).append({"at": item["updated_at"], "by": by, "what": what})
-        path = os.path.join(self.dir, item["id"] + ".json")
-        tmp = f"{path}.{uuid.uuid4().hex[:6]}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(item, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        JsonFolder.of(self.dir).write(item["id"] + ".json", item)
         return item
 
     def set_stage(self, item: dict, stage: str, by: str) -> dict:

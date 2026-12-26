@@ -58,10 +58,11 @@ class DealIndex:
 
     def _save(self):
         os.makedirs(APP_DIR, exist_ok=True)
-        for path, data in ((CACHE, {"synced_to": self.synced_to, "deals": self.deals}), (META, self.meta)):
+        deals = {k: {kk: vv for kk, vv in d.items() if kk != "_hay"} for k, d in list(self.deals.items())}
+        for path, data in ((CACHE, {"synced_to": self.synced_to, "deals": deals}), (META, self.meta)):
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
+                json.dump(data, f, ensure_ascii=False, default=str)
             os.replace(tmp, path)
 
     # ---------- синхронізація ----------
@@ -92,17 +93,21 @@ class DealIndex:
             start = now - datetime.timedelta(days=days)
         frm, to = start.strftime(FMT), now.strftime(FMT)
         n = 0
+        # працюємо з копією й підміняємо в кінці: вікно в цей час шукає по старій копії, а не по словнику,
+        # що змінюється з іншого потоку
+        self_deals = dict(self.deals)
         for pid in pipeline_ids:
             name = self.meta["pipelines"].get(str(pid), pid)
             for c in crm.cards(pid, frm, to):
-                self.deals[f"card:{c['id']}"] = self._from_card(c)
+                self_deals[f"card:{c['id']}"] = self._from_card(c)
                 n += 1
                 if n % 50 == 0:
                     progress(f"Оновлено угод: {n} («{name}»)…")
         progress("Завантажую замовлення…")
         for o in crm.orders(frm, to):
-            self.deals[f"order:{o['id']}"] = self._from_order(o)
+            self_deals[f"order:{o['id']}"] = self._from_order(o)
             n += 1
+        self.deals = self_deals
         self.synced_to = to
         self._save()
         progress(f"Готово: оновлено {n} угод.")
@@ -170,9 +175,11 @@ class DealIndex:
         digits = _digits(q)
         words = q.split()
         out = []
-        for d in self.deals.values():
-            hay = " ".join(str(x) for x in (d["title"], d["client"], d["pipeline"], d["status"], d["manager"],
-                                            (d["fields"] or {}).get("number") or "")).lower()
+        for d in list(self.deals.values()):
+            hay = d.get("_hay")
+            if hay is None:   # рядок для пошуку рахуємо один раз на угоду, а не на кожну літеру
+                hay = d["_hay"] = " ".join(str(x) for x in (d["title"], d["client"], d["pipeline"], d["status"],
+                                                            d["manager"], (d["fields"] or {}).get("number") or "")).lower()
             if digits and len(digits) >= 3 and (digits == str(d["id"]) or digits in _digits(d["phone"])
                                                 or digits in _digits(str((d["fields"] or {}).get("number") or ""))):
                 out.append(d)

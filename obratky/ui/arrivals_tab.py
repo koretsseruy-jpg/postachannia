@@ -14,7 +14,7 @@ from typing import List, Optional
 
 from .. import excel, loads, service
 from ..journal import order_label, record_color, today, what_label
-from ..trucks import Trucks, day_label, default_positions, week_start
+from ..trucks import CARRIERS, DELIVERY, Trucks, day_label, default_positions, week_start
 from .cards import CardList
 from .common import (BAD_DATE, C_ACCENT, C_DROP_BG, C_MUTED, C_RED, FONT_B, FONT_H, FONT_S, DropZone, fmt_date,
                      fmt_money, info, open_path, parse_ui_date, px, try_date)
@@ -26,6 +26,7 @@ except ImportError:
 
 ALL = "Усі заводи"
 ORANGE = "#c27c0e"
+BLUE = "#2f6fd6"
 
 
 def deal_label(r: dict) -> str:
@@ -33,6 +34,28 @@ def deal_label(r: dict) -> str:
     if not client or client.lower() in title.lower():
         return title or client
     return f"{client} · {title}"
+
+
+def crm_label(d: dict) -> str:
+    """Угода KeyCRM коротко: «Скиба Ігор · Тераса … · Запуск в роботу»."""
+    client, title = (d.get("client") or "").strip(), (d.get("title") or "").strip()
+    head = title if not client or client.lower() in title.lower() else f"{client} · {title}"
+    return " · ".join(p for p in (head, d.get("status")) if p)
+
+
+def crm_item(app, number: str, deals: List[dict]) -> dict:
+    """Картка для номера, якого немає в журналі, але є в угоді KeyCRM (з позначкою заводу TR24-, 01-, 45- теж)."""
+    d = deals[0]
+    sub = "у журналі немає · знайдено в CRM: " + crm_label(d)
+    if len(deals) > 1:
+        sub += f"\nще угод з цим номером: {len(deals) - 1}"
+    details = [("Угода CRM", crm_label(x)) for x in deals[:5]] + \
+              [("№ у CRM", str((d.get("fields") or {}).get("number") or "")), ("Менеджер", d.get("manager") or "")]
+    actions = [("в CRM ↗", lambda k=d["key"]: app.open_in_crm(k)),
+               ("Відкрити угоду (внести обратку)", lambda k=d["key"]: app.open_deal(k))]
+    return {"id": f"c{number}", "title": f"№ {number} · {d.get('client') or d.get('title') or '—'}", "sub": sub,
+            "right": "з CRM", "right_sub": d.get("pipeline") or "", "stripe": BLUE, "details": details,
+            "actions": actions}
 
 
 def _days(iso: Optional[str]) -> Optional[int]:
@@ -176,6 +199,7 @@ class WaitingPage(ttk.Frame):
                    ("Недовіз", lambda i=r["id"]: self.arrived([i], today(), short=True))]
         if r.get("deal_key"):
             actions.append(("Відкрити угоду", lambda k=r["deal_key"]: self.app.open_deal(k)))
+            actions.append(("в CRM ↗", lambda k=r["deal_key"]: self.app.open_in_crm(k)))
         return {"id": r["id"], "title": f"{r.get('supplier') or '—'} · {num}", "sub": sub,
                 "right": fmt_date(r.get("ready_date")) or "—", "right_sub": right_sub,
                 "stripe": C_RED if d is not None and d < 0 else C_ACCENT, "details": details, "actions": actions}
@@ -346,6 +370,9 @@ class LoadingPage(ttk.Frame):
         ttk.Label(bar, text="Машина буде:", font=FONT_B).pack(side="left")
         self.v_truck = tk.StringVar(value=fmt_date(today()))
         ttk.Entry(bar, textvariable=self.v_truck, width=11).pack(side="left", padx=(6, 6))
+        self.v_dtype = tk.StringVar(value=DELIVERY["warehouse"][0])
+        ttk.Combobox(bar, textvariable=self.v_dtype, values=[v[0] for k, v in DELIVERY.items() if k not in CARRIERS],
+                     state="readonly", width=18).pack(side="left", padx=(0, 6))
         ttk.Button(bar, text="Додати машину в приходи тижня", style="Accent.TButton", command=self.add_truck).pack(side="left")
         self.btn_copy = ttk.Button(bar, text="Копіювати", command=self.copy_text)
         self.btn_copy.pack(side="right")
@@ -390,10 +417,13 @@ class LoadingPage(ttk.Frame):
     def _decode(self, read, typed: bool = False):
         sup = self.v_sup.get().strip() or None
         records = list(self.app.journal_cache())
+        deals = list(self.app.ctx.deals.deals.values())
 
         def task(progress):
             src = read(progress)
             res = loads.match(src["text"], records, sup, typed=typed)
+            # чого немає в журналі (програму ввели недавно) — шукаємо в KeyCRM за основним номером
+            res["crm"] = loads.find_in_crm(res["unknown"], deals)
             res["ocr"], res["errors"] = src.get("ocr"), src.get("errors") or []
             res["sizes"] = loads.sizes_for([x["record"] for x in res["rows"]], progress)
             return res
@@ -422,18 +452,27 @@ class LoadingPage(ttk.Frame):
                 actions.append(("Прийшло сьогодні", lambda i=r["id"]: self.arrive([i])))
             if r.get("deal_key"):
                 actions.append(("Відкрити угоду", lambda k=r["deal_key"]: self.app.open_deal(k)))
+                actions.append(("в CRM ↗", lambda k=r["deal_key"]: self.app.open_in_crm(k)))
             items.append({"id": r["id"], "title": f"№ {r.get('number')} · {r.get('supplier')}", "sub": sub,
                           "right": ("приїхало " + fmt_date(arrived)) if arrived else (fmt_date(r.get("ready_date")) or "—"),
                           "right_sub": "" if arrived else "готовність",
                           "stripe": ORANGE if x["other_supplier"] else ("#1d2618" if arrived else C_ACCENT),
                           "details": details, "actions": actions})
-        for n in res["unknown"]:
-            items.append({"id": f"u{n}", "title": f"№ {n}", "sub": "немає в журналі — перепитайте завод або внесіть обратку",
-                          "stripe": C_RED})
+        crm = res.get("crm") or {}
+        for n in sorted(res["unknown"], key=lambda x: not crm.get(x)):   # спершу знайдені в CRM
+            found = crm.get(n) or []
+            if found:
+                items.append(crm_item(self.app, n, found))
+            else:
+                items.append({"id": f"u{n}", "title": f"№ {n}", "stripe": C_RED,
+                              "sub": "немає ні в журналі, ні в CRM — перепитайте завод або внесіть обратку"})
         self.list.set_items(items)
         sup = self.v_sup.get().strip()
-        self.res_title.configure(text=f"{sup or 'Усі заводи'} · {self._source} · знайдено {len(rows)}"
-                                      + (f", невідомих {len(res['unknown'])}" if res["unknown"] else ""))
+        in_crm = sum(1 for n in res["unknown"] if crm.get(n))
+        nowhere = len(res["unknown"]) - in_crm
+        self.res_title.configure(text=f"{sup or 'Усі заводи'} · {self._source} · у журналі {len(rows)}"
+                                      + (f", лише в CRM {in_crm}" if in_crm else "")
+                                      + (f", невідомих {nowhere}" if nowhere else ""))
         msg = []
         if res.get("ocr"):
             msg.append("Текст розпізнано з картинки — перевірте номери.")
@@ -477,7 +516,9 @@ class LoadingPage(ttk.Frame):
         sup = self.v_sup.get().strip() or (res["rows"][0]["record"].get("supplier") if res["rows"] else "") or "Завод"
         ids = [x["record"]["id"] for x in res["rows"] if not x["record"].get("arrival_date")]
         t = Trucks(self.app.ctx.journal.folder)
-        truck = t.save(t.new(self.app.ctx.user, date, sup, ids, self._source, res.get("unknown")), self.app.ctx.user,
+        kind = next((k for k, v in DELIVERY.items() if v[0] == self.v_dtype.get()), "warehouse")
+        truck = t.save(t.new(self.app.ctx.user, date, sup, ids, self._source, res.get("unknown"), delivery=kind),
+                       self.app.ctx.user,
                        f"машина {sup} на {date}: {len(ids)} замовлень")
         self.status.configure(text=f"Машину «{sup}» на {fmt_date(date)} додано в «Машини тижня».")
         if self.on_truck:
@@ -502,8 +543,13 @@ class LoadingPage(ttk.Frame):
             out.append(f"№ {r.get('number')} / {deal_label(r)}" + (f" ({what_label(r)})" if what_label(r) else ""))
             for s in self._sizes.get(r["id"]) or []:
                 out.append(f"    {s}")
-        if res.get("unknown"):
-            out.append("Немає в журналі: " + ", ".join(res["unknown"]))
+        crm = res.get("crm") or {}
+        for n in res.get("unknown") or []:
+            if crm.get(n):
+                out.append(f"№ {n} / {crm_label(crm[n][0])} (з CRM)")
+        nowhere = [n for n in res.get("unknown") or [] if not crm.get(n)]
+        if nowhere:
+            out.append("Немає ні в журналі, ні в CRM: " + ", ".join(nowhere))
         return out
 
     def copy_text(self):
@@ -528,8 +574,10 @@ class LoadingPage(ttk.Frame):
             rows.append([r.get("supplier"), r.get("number"), deal_label(r), what_label(r),
                          ", ".join(self._sizes.get(r["id"]) or []), r.get("sum_uah"), fmt_date(r.get("ready_date")),
                          fmt_date(r.get("arrival_date"))])
+        crm = res.get("crm") or {}
         for n in res["unknown"]:
-            rows.append(["", n, "немає в журналі", "", "", None, "", ""])
+            rows.append(["", n, (crm_label(crm[n][0]) + " (з CRM)") if crm.get(n) else "немає ні в журналі, ні в CRM",
+                         "", "", None, "", ""])
         excel.export_rows([("Завод", 16), ("№", 14), ("Замовник / угода", 40), ("Що", 18), ("Розміри", 40),
                            ("Сума", 14), ("Готовність", 13), ("Прихід", 13)], rows, path, "Відвантаження")
         open_path(path)

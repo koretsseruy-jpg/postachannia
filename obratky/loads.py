@@ -22,7 +22,52 @@ TOKEN_RX = re.compile(r"(?<![\d.,\-])\d{5,8}(?![\d]|[.,]\d|\s\d{3}(?!\d))")
 # у документах і фото «невідомими» вважаємо лише номери після «№» або на початку рядка (так пишуть заводи) —
 # інакше в список потрапляють суми й коди товарів
 STRICT_RX = re.compile(r"(?:^|№|\bN[oо°]?\.?)\s*[:#]?\s*(\d{5,8})(?![\d]|[.,]\d)", re.M)
+# номер із заводською позначкою: TR24-165886, 01-165886, 45-165886, НФ-165886 → група 2 — основний номер
+PREFIXED_RX = re.compile(r"(?<![\w-])([A-Za-zА-Яа-яІіЇїЄє]{0,4}\d{0,4})-0*(\d{5,8})(?![\d]|[.,]\d)")
 SIZES_CACHE = os.path.join(APP_DIR, "sizes_cache.json")
+
+
+def core_number(raw) -> str:
+    """Основний номер замовлення без заводської позначки й нулів спереду:
+    «TR24-165886», «01-165886», «45-165886», «№ 0165886» → «165886». Короткі хвости («1470-330») не чіпаємо."""
+    s = str(raw or "").strip().lstrip("№#").strip().strip(".,;|/")
+    m = re.fullmatch(r"[A-Za-zА-Яа-яІіЇїЄє]{0,4}\d{0,4}-0*(\d{4,})", s)
+    if m:
+        return m.group(1)
+    m = re.fullmatch(r"[A-Za-zА-Яа-яІіЇїЄє]+0*(\d+)", s)
+    if m:
+        return m.group(1)
+    m = re.fullmatch(r"0*(\d+)[A-Za-zА-Яа-яІіЇїЄє]*", s)
+    if m:
+        return m.group(1)
+    return s
+
+
+def crm_numbers(deal: dict) -> List[str]:
+    """Номери замовлень заводу з поля угоди KeyCRM (через кому, з позначками на кшталт TR24-)."""
+    raw = str((deal.get("fields") or {}).get("number") or "")
+    return [p.strip() for p in re.split(r"[,;/\n]+|\s{2,}", raw) if p.strip()]
+
+
+def find_in_crm(numbers: List[str], deals: List[dict]) -> Dict[str, List[dict]]:
+    """Номери, яких немає в журналі, → угоди KeyCRM, у полі «№ замовлення» яких є такий самий основний номер
+    (позначки заводу TR24-, 01-, 45- не враховуються). {номер з листа: [угоди]}"""
+    want = {}
+    for n in numbers:
+        c = core_number(n)
+        if len(c) >= 4:
+            want.setdefault(c, []).append(n)
+    out: Dict[str, List[dict]] = {}
+    if not want:
+        return out
+    for d in deals:
+        for num in crm_numbers(d):
+            c = core_number(num)
+            for n in want.get(c, []):
+                lst = out.setdefault(n, [])
+                if d not in lst:
+                    lst.append(d)
+    return out
 
 
 def read_text(path: str) -> dict:
@@ -38,7 +83,7 @@ def _forms(rec: dict) -> List[str]:
             part = part.strip().lstrip("№").strip()
             if not part:
                 continue
-            for f in (part, normalize_number(part)):
+            for f in (part, normalize_number(part), core_number(part)):
                 if f and f not in out:
                     out.append(f)
     return out
@@ -76,9 +121,13 @@ def match(text: str, records: List[dict], supplier: Optional[str] = None, typed:
     matched = {re.sub(r"\D", "", x["number"]).lstrip("0") for x in rows}
     unknown = []
     # лише з оригінального тексту — склеєні пробіли дають «номери» із сум
-    for tok in (TOKEN_RX.findall(text) if typed else STRICT_RX.findall(text)):
-        t = tok.lstrip("0")
-        if t not in matched and not any(t in m or m in t for m in matched if len(m) >= 5) and tok not in unknown:
+    toks = TOKEN_RX.findall(text) if typed else STRICT_RX.findall(text)
+    # номери з позначкою заводу (TR24-165886) — окремо: TOKEN_RX їх не бере через дефіс
+    toks += [f"{a}-{b}" if a else b for a, b in PREFIXED_RX.findall(text)]
+    for tok in toks:
+        t = core_number(tok).lstrip("0")
+        if t not in matched and not any(t in m or m in t for m in matched if len(m) >= 5) and tok not in unknown \
+                and not any(core_number(u) == t for u in unknown):
             unknown.append(tok)
     rows.sort(key=lambda x: (x["other_supplier"], x["record"].get("supplier") or "", str(x["number"])))
     return {"rows": rows, "unknown": unknown[:60]}

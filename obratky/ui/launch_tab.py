@@ -80,7 +80,9 @@ class LaunchTab(ttk.Frame):
         right.rowconfigure(8, weight=1, minsize=px(140))
         wrap_pad = px(32)
         self.h_title = ttk.Label(right, text="Оберіть угоду ліворуч", font=FONT_H, wraplength=640)
-        self.h_title.grid(row=0, column=0, sticky="w")
+        self.h_title.grid(row=0, column=0, sticky="w", padx=(0, px(96)))
+        self.btn_crm = ttk.Button(right, text="в CRM ↗", command=lambda: self.deal and self.app.open_in_crm(self.deal["key"]))
+        self.btn_crm.place_forget()
         self.h_sub = ttk.Label(right, text="Тут з’явиться угода з усіма подробицями і все, що по ній запущено.",
                                foreground=C_MUTED, wraplength=640, justify="left")
         self.h_sub.grid(row=1, column=0, sticky="w", pady=(2, 0))
@@ -233,6 +235,7 @@ class LaunchTab(ttk.Frame):
     def _warehouse(self):
         self.deal = None
         self.warehouse = True
+        self.btn_crm.place_forget()
         self.deals_list.select(None)
         self.h_title.configure(text="Закупівля на склад (без угоди)")
         self.h_sub.configure(text="Обратки й покупки без угоди — у журнал і в папку на сервері, у CRM — ні.")
@@ -244,9 +247,10 @@ class LaunchTab(ttk.Frame):
         if not self.deal or self.deal["key"] != d["key"]:
             self._reset_order()   # інша угода — знову звичайний запуск
         self.deal, self.warehouse = d, False
+        self.btn_crm.place(relx=1.0, x=-px(4), y=px(2), anchor="ne")
         f = d.get("fields") or {}
         recs = [r for r in self.app.journal_cache() if r.get("deal_key") == d["key"]]
-        st = self.app.ctx.journal.deal_state(d["key"])
+        st = self.app.ctx.journal.known_state(d["key"])
         self.h_title.configure(text=d["title"] or d["client"] or "—")
         parts = []
         if d.get("client") and d["client"].lower() not in (d["title"] or "").lower():
