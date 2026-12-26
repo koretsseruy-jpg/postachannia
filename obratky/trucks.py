@@ -15,6 +15,27 @@ from .folder_cache import JsonFolder
 from .journal import now_iso
 
 DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"]
+DAYS_FULL = ["Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота", "Неділя"]
+
+# тип доставки: назва, колір смужки/крапки, тло картки
+DELIVERY = {
+    "warehouse": ("На склад", "#2e9d57", "#e3f4e8"),
+    "address": ("Адресна доставка", "#2f6fd6", "#e4edfc"),
+    "to_warehouse": ("Доставка на склад", "#e8822a", "#fdeedf"),
+    "np": ("Нова пошта", "#d7262e", "#fbe5e6"),
+    "sat": ("САТ", "#6f4fc9", "#eee8fb"),
+}
+CARRIERS = ("np", "sat")   # перевізники з ТТН
+
+
+def delivery_of(t: dict) -> str:
+    d = t.get("delivery") or "warehouse"
+    return d if d in DELIVERY else "warehouse"
+
+
+def time_label(t: dict) -> str:
+    a, b = (t.get("time_from") or "").strip(), (t.get("time_to") or "").strip()
+    return f"{a} – {b}" if a and b else (a or b)
 
 
 def week_start(d: datetime.date) -> datetime.date:
@@ -32,10 +53,15 @@ class Trucks:
         os.makedirs(self.dir, exist_ok=True)
 
     def new(self, by: str, date: str, supplier: str, record_ids: List[str], source: str = "",
-            unknown: Optional[List[str]] = None) -> dict:
-        return {"id": uuid.uuid4().hex[:12], "date": date, "supplier": supplier, "source": source,
-                "record_ids": list(dict.fromkeys(record_ids)), "unknown": list(unknown or []), "checklist": {},
-                "done_at": None, "created_at": now_iso(), "created_by": by, "history": [], "deleted": False}
+            unknown: Optional[List[str]] = None, **kw) -> dict:
+        t = {"id": uuid.uuid4().hex[:12], "date": date, "supplier": supplier, "source": source,
+             "record_ids": list(dict.fromkeys(record_ids)), "unknown": list(unknown or []), "checklist": {},
+             "done_at": None, "created_at": now_iso(), "created_by": by, "history": [], "deleted": False,
+             # тип доставки й подробиці: час, адреса й замовник (адресна), ТТН і на кого (Нова пошта / САТ)
+             "delivery": "warehouse", "time_from": "", "time_to": "", "address": "", "customer": "",
+             "ttn": "", "recipient": "", "note": ""}
+        t.update(kw)
+        return t
 
     def all(self, fresh: bool = False) -> List[dict]:
         """Машини з кешу; fresh=True — перевірити сервер (у фоні)."""

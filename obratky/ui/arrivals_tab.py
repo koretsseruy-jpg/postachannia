@@ -14,7 +14,7 @@ from typing import List, Optional
 
 from .. import excel, loads, service
 from ..journal import order_label, record_color, today, what_label
-from ..trucks import Trucks, day_label, default_positions, week_start
+from ..trucks import CARRIERS, DELIVERY, Trucks, day_label, default_positions, week_start
 from .cards import CardList
 from .common import (BAD_DATE, C_ACCENT, C_DROP_BG, C_MUTED, C_RED, FONT_B, FONT_H, FONT_S, DropZone, fmt_date,
                      fmt_money, info, open_path, parse_ui_date, px, try_date)
@@ -370,6 +370,9 @@ class LoadingPage(ttk.Frame):
         ttk.Label(bar, text="Машина буде:", font=FONT_B).pack(side="left")
         self.v_truck = tk.StringVar(value=fmt_date(today()))
         ttk.Entry(bar, textvariable=self.v_truck, width=11).pack(side="left", padx=(6, 6))
+        self.v_dtype = tk.StringVar(value=DELIVERY["warehouse"][0])
+        ttk.Combobox(bar, textvariable=self.v_dtype, values=[v[0] for k, v in DELIVERY.items() if k not in CARRIERS],
+                     state="readonly", width=18).pack(side="left", padx=(0, 6))
         ttk.Button(bar, text="Додати машину в приходи тижня", style="Accent.TButton", command=self.add_truck).pack(side="left")
         self.btn_copy = ttk.Button(bar, text="Копіювати", command=self.copy_text)
         self.btn_copy.pack(side="right")
@@ -513,7 +516,9 @@ class LoadingPage(ttk.Frame):
         sup = self.v_sup.get().strip() or (res["rows"][0]["record"].get("supplier") if res["rows"] else "") or "Завод"
         ids = [x["record"]["id"] for x in res["rows"] if not x["record"].get("arrival_date")]
         t = Trucks(self.app.ctx.journal.folder)
-        truck = t.save(t.new(self.app.ctx.user, date, sup, ids, self._source, res.get("unknown")), self.app.ctx.user,
+        kind = next((k for k, v in DELIVERY.items() if v[0] == self.v_dtype.get()), "warehouse")
+        truck = t.save(t.new(self.app.ctx.user, date, sup, ids, self._source, res.get("unknown"), delivery=kind),
+                       self.app.ctx.user,
                        f"машина {sup} на {date}: {len(ids)} замовлень")
         self.status.configure(text=f"Машину «{sup}» на {fmt_date(date)} додано в «Машини тижня».")
         if self.on_truck:

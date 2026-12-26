@@ -124,6 +124,12 @@ class JsonFolder:
             total += jf.version
         return total
 
+    @classmethod
+    def unscanned(cls) -> bool:
+        """Чи є папки, які ще жодного разу не перевіряли на сервері (з'явилися під час фонової перевірки)."""
+        with cls._reg_lock:
+            return any(not jf._scanned for jf in cls._registry.values())
+
     @property
     def scanned(self) -> bool:
         return self._scanned

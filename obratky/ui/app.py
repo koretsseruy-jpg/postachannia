@@ -143,7 +143,7 @@ class App:
                 self._seen_version = version
                 self._jcache = None
                 self._render_current()
-            if self._check_again:
+            if self._check_again or JsonFolder.unscanned():
                 self.check_server()
 
         def fail(e):
