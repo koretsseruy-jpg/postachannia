@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+dist/
+dist_*/
+build/
+release/
+vendor/
+.env
+settings.json
+
+# Test data and results: contain real customer data
+tests/*.txt
+tests/*.json
+tests/*.md
+tests/text/
