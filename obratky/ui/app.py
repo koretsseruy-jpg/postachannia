@@ -84,6 +84,12 @@ class App:
     def _init_ctx(self):
         s = self.settings
         errors = []
+        from .. import gdrive
+        real = gdrive.resolve_journal(s["journal_dir"])
+        if real != s["journal_dir"]:
+            errors.append(f"Журнал тепер на Google Диску: {real}")
+            s["journal_dir"] = real
+            s.save()
         try:
             journal = Journal(s["journal_dir"])
         except OSError as e:
@@ -145,6 +151,7 @@ class App:
                 self._seen_version = version
                 self._jcache = None
                 self._render_current()
+                self.ensure_mirror()   # звіт на Google Диску — одразу після будь-якої зміни журналу
             if self._check_again or JsonFolder.unscanned():
                 self.check_server()
 
@@ -217,19 +224,23 @@ class App:
         if not folder or getattr(self, "_phone_busy", False):
             return
         from .. import mobile_sync
+        from ..trucks import Trucks
         from .pickup_tab import Pickups
         jf, user = self.ctx.journal.folder, self.ctx.user
         records = self.journal_cache()
         from .. import crm_links
-        pipes = {r["deal_key"]: (self.ctx.deals.get(r["deal_key"]) or {}).get("pipeline_id")
-                 for r in records if r.get("deal_key")}
+        keys = {r["deal_key"] for r in records if r.get("deal_key")}
+        for t in Trucks(jf).all():
+            keys.update(t.get("deal_keys") or [])
+        linked = {k: self.ctx.deals.get(k) for k in keys if self.ctx.deals.get(k)}
+        pipes = {k: d.get("pipeline_id") for k, d in linked.items()}
         links = lambda key: crm_links.url_for(jf, key, pipes.get(key)) or ""
         self._phone_busy = True
 
         def task(progress):
             pk = Pickups(jf)
             n = mobile_sync.apply_marks(jf, mobile_sync.read_marks(folder), user, pk)
-            mobile_sync.write(folder, mobile_sync.build(jf, records, pk.all(), links))
+            mobile_sync.write(folder, mobile_sync.build(jf, records, pk.all(), links, linked))
             return n
 
         def done(n):
@@ -261,6 +272,10 @@ class App:
             self.root.after_cancel(self._mirror_job)
         self._mirror_job = self.root.after(delay_ms, self.run_mirror)
 
+    def ensure_mirror(self):
+        """Звіт на Google Диску — щойно змінився журнал (з будь-якого ПК), а не лише після змін на цьому."""
+        self.schedule_mirror(1500)
+
     def run_mirror(self, on_done=None):
         self._mirror_job = None
         path = self.ctx.settings.get("mirror_path")
@@ -270,9 +285,17 @@ class App:
 
         def task(progress):
             from .. import excel
-            tmp = path + ".tmp.xlsx"
+            import tempfile
+            from ..folder_cache import replace_retry
+            # тимчасовий файл — на цьому ПК, не поруч зі звітом: Google Диск не синхронізує зайве
+            tmp = os.path.join(tempfile.gettempdir(), f"obratky-report-{os.getpid()}.xlsx")
             excel.export_journal(journal.all(), deals, tmp)
-            os.replace(tmp, path)          # PermissionError, якщо файл відкритий в Excel
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            if os.path.exists(path):
+                replace_retry(tmp, path)   # PermissionError лише якщо звіт відкритий в Excel
+            else:
+                import shutil
+                shutil.move(tmp, path)
             return path
 
         def done(p):

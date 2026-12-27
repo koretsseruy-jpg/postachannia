@@ -24,7 +24,8 @@ def _rec_view(r: dict) -> dict:
             "deal_key": r.get("deal_key") or ""}
 
 
-def build(journal_folder: str, records: List[dict], pickups: List[dict], crm_url=None) -> dict:
+def build(journal_folder: str, records: List[dict], pickups: List[dict], crm_url=None, deals=None) -> dict:
+    """deals — {ключ угоди: угода} для угод CRM, прив'язаних до відправок НП / САТ."""
     recs = {r["id"]: r for r in records}
     monday = week_start(datetime.date.today())
     trucks = []
@@ -36,6 +37,10 @@ def build(journal_folder: str, records: List[dict], pickups: List[dict], crm_url
         kind = delivery_of(t)
         orders = [_rec_view(recs[i]) for i in t.get("record_ids", []) if i in recs]
         orders += [{"number": n, "client": "", "what": "", "arrived": "", "deal_key": ""} for n in t.get("unknown") or []]
+        for key in t.get("deal_keys") or []:
+            d = (deals or {}).get(key) or {}
+            orders.append({"number": str((d.get("fields") or {}).get("number") or ""), "client": d.get("client") or d.get("title") or key,
+                           "what": d.get("status") or "", "arrived": "", "deal_key": key})
         if crm_url:
             for o in orders:
                 o["crm"] = crm_url(o["deal_key"]) if o["deal_key"] else ""

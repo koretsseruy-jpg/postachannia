@@ -142,7 +142,7 @@ class JsonFolder:
         tmp = f"{path}.{uuid.uuid4().hex[:6]}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1, default=str)
-        os.replace(tmp, path)
+        replace_retry(tmp, path)
         try:
             st = os.stat(path)
             with self._lock:
@@ -155,3 +155,21 @@ class JsonFolder:
         with self._lock:
             v = self._files.get(name)
             return v[2] if v else None
+
+
+def replace_retry(tmp: str, path: str, tries: int = 8) -> None:
+    """os.replace з повторами: Google Диск (і антивірус) на мить тримає щойно записаний файл.
+    Якщо замінити так і не вдалося — пишемо поверх напряму, тимчасовий файл прибираємо."""
+    import shutil
+    import time
+    for i in range(tries):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.15 * (i + 1))
+    shutil.copyfile(tmp, path)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
