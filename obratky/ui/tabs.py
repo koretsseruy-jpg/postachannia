@@ -540,7 +540,7 @@ class SettingsTab(ttk.Frame):
         self.cb_user = ttk.Combobox(pc, textvariable=self.v_user, values=self._people(), width=40)
         rows = [
             ("Хто працює на цьому ПК", self.cb_user, None),
-            ("Папка журналу (спільна, на сервері)", ttk.Entry(pc, textvariable=self.v_journal, width=52), self.v_journal),
+            ("Папка журналу (спільна: сервер або Google Диск)", ttk.Entry(pc, textvariable=self.v_journal, width=52), self.v_journal),
             ("Папка обраток (рік\\Обратки з заводу\\…)", ttk.Entry(pc, textvariable=self.v_files, width=52), self.v_files),
             ("Папка для бухгалтерії", ttk.Entry(pc, textvariable=self.v_acc, width=52), self.v_acc),
             ("Ключ KeyCRM (не показується)", ttk.Entry(pc, textvariable=self.v_key, width=52, show="•"), None),
@@ -558,6 +558,7 @@ class SettingsTab(ttk.Frame):
         bar = ttk.Frame(pc)
         bar.grid(row=8, column=0, columnspan=3, sticky="w", pady=(12, 4))
         ttk.Button(bar, text="Зберегти налаштування", style="Accent.TButton", command=self.save).pack(side="left")
+        ttk.Button(bar, text="Журнал на Google Диск…", command=self.journal_to_gdrive).pack(side="left", padx=(8, 0))
         ttk.Button(bar, text="Перевірити зв’язок з KeyCRM", command=self.test).pack(side="left", padx=8)
         # звіт постачання (Excel) — перенести в журнал цього ПК (на новому ПК журнал спершу порожній)
         ttk.Separator(pc).grid(row=9, column=0, columnspan=3, sticky="ew", pady=14)
@@ -782,6 +783,51 @@ class SettingsTab(ttk.Frame):
                                          filetypes=[("Excel", "*.xlsx")], confirmoverwrite=False)
         if p:
             self.v_mirror.set(os.path.normpath(p))
+
+    def journal_to_gdrive(self):
+        """Перенести журнал із сервера на Google Диск: кожна зміна з будь-якого ПК пишеться одразу туди."""
+        from .. import gdrive
+        dst = gdrive.journal_folder()
+        if not dst:
+            info(self.app.root, "Google Диск не знайдено",
+                 "На цьому ПК немає програми «Google Drive для комп'ютера» (диск G: «Мій диск»).\n\n"
+                 "Встановіть її з google.com/drive/download і увійдіть у спільний акаунт фірми — тоді натисніть ще раз.")
+            return
+        src = self.app.ctx.journal.folder
+        if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dst)):
+            info(self.app.root, "Журнал на Google Диску", f"Журнал уже тут: {dst}")
+            return
+        if ask(self.app.root, "Журнал на Google Диск",
+               f"Скопіювати журнал\n  з «{src}»\n  у «{dst}»\nі працювати з ним там?\n\n"
+               "• Кожна зміна з будь-якого ПК одразу записується на Google Диск — сервер не потрібен.\n"
+               "• На інших ПК має стояти Google Drive для комп'ютера з тим самим акаунтом фірми — "
+               "«Постачання» там сама перейде на Google Диск при наступному запуску.\n"
+               "• Стара папка лишається як резервна копія.",
+               ("Перенести", "Скасувати")) != "Перенести":
+            return
+
+        def task(progress):
+            return gdrive.move_journal(src, dst, progress)
+
+        def done(n):
+            s = self.app.ctx.settings
+            s["journal_dir"] = dst
+            mirror = s.get("mirror_path") or ""
+            if not mirror or not mirror.startswith(os.path.dirname(dst)):
+                s["mirror_path"] = os.path.join(os.path.dirname(dst), "Звіт постачання (з програми).xlsx")
+                s["mirror_enabled"] = True
+            s.save()
+            self.v_journal.set(dst)
+            self.v_mirror.set(s["mirror_path"])
+            self.v_mirror_on.set(bool(s.get("mirror_enabled")))
+            self.app.apply_settings()
+            self.app.run_mirror()
+            self.status.configure(text=f"Журнал перенесено на Google Диск ({n} файлів): {dst}. "
+                                       "Звіт Excel поруч оновлюється після кожної зміни.")
+
+        self.app.set_status("Копіюю журнал на Google Диск…")
+        self.app.worker.run(task, on_done=done, progress=self.app.set_status,
+                            on_error=lambda e: info(self.app.root, "Не вдалося перенести", str(e)))
 
     def _to_gdrive(self):
         """Звіт і папку бухгалтерії — у «Мій диск» Google Диска: доступ з будь-якого ПК і телефону."""

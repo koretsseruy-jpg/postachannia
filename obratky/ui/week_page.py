@@ -212,6 +212,9 @@ class WeekPage(ttk.Frame):
                 if t.get("address"):
                     out.append((t["address"], False, C_MUTED))
         nums = [str(r.get("number")) for r in rs if r.get("number")] + list(t.get("unknown") or [])
+        for key in t.get("deal_keys") or []:
+            d = self.app.ctx.deals.get(key) or {}
+            nums.append(str((d.get("fields") or {}).get("number") or d.get("client") or key))
         if nums:
             out.append(("№" + ", №".join(nums[:3]) + (f" +{len(nums) - 3}" if len(nums) > 3 else ""), False, C_MUTED))
         if time_label(t):
@@ -302,6 +305,17 @@ class WeekPage(ttk.Frame):
             if r.get("deal_key"):
                 ttk.Button(orders, text="в CRM ↗", command=lambda key=r["deal_key"]: self.app.open_in_crm(key)).grid(
                     row=k, column=1, sticky="w", padx=6)
+            ttk.Button(orders, text="✕", width=2, command=lambda i=r["id"]: self.unlink(t["id"], "rec", i)).grid(
+                row=k, column=2, sticky="w")
+            k += 1
+        for key in t.get("deal_keys") or []:
+            d = self.app.ctx.deals.get(key)
+            ttk.Label(orders, text=(crm_label(d) if d else key) + " (угода CRM)", style="Card.TLabel",
+                      font=FONT_S).grid(row=k, column=0, sticky="w")
+            ttk.Button(orders, text="в CRM ↗", command=lambda kk=key: self.app.open_in_crm(kk)).grid(
+                row=k, column=1, sticky="w", padx=6)
+            ttk.Button(orders, text="✕", width=2, command=lambda kk=key: self.unlink(t["id"], "deal", kk)).grid(
+                row=k, column=2, sticky="w")
             k += 1
         for n in (t.get("unknown") or [])[:8]:
             found = crm.get(n)
@@ -315,7 +329,8 @@ class WeekPage(ttk.Frame):
             ttk.Label(orders, text="—", style="Card.TLabel", foreground=C_MUTED).grid(row=0, column=0, sticky="w")
         bar = ttk.Frame(self.detail, style="Card.TFrame")
         bar.pack(fill="x", pady=(px(10), 0))
-        for text, fn in (("☑ Чекліст комплектації", self.checklist), ("+ Замовлення в машину", self.add_orders),
+        for text, fn in (("☑ Чекліст комплектації", self.checklist),
+                         ("+ Замовлення у відправку" if delivery_of(t) in CARRIERS else "+ Замовлення в машину", self.add_orders),
                          ("Змінити", self.edit), ("Змінити дату", self.change_date), ("Видалити", self.delete)):
             ttk.Button(bar, text=text, command=lambda f=fn, i=t["id"]: f(i),
                        style="Accent.TButton" if text.startswith("☑") else "TButton").pack(side="left", padx=(0, 6))
@@ -371,11 +386,21 @@ class WeekPage(ttk.Frame):
         t = self.store.get(truck_id)
         if not t:
             return
-        ids = AddOrdersDialog(self.app, t).result
-        if ids:
-            t["record_ids"] = list(dict.fromkeys(t.get("record_ids", []) + ids))
-            self.store.save(t, self.app.ctx.user, f"додано в машину: {len(ids)}")
-            self.refresh()
+        res = AddOrdersDialog(self.app, t).result
+        if res and (res["records"] or res["deals"]):
+            t["record_ids"] = list(dict.fromkeys(t.get("record_ids", []) + res["records"]))
+            t["deal_keys"] = list(dict.fromkeys(t.get("deal_keys", []) + res["deals"]))
+            self.store.save(t, self.app.ctx.user, f"додано замовлень: {len(res['records']) + len(res['deals'])}")
+            self.show_week_of(t["date"], select=t["id"])
+
+    def unlink(self, truck_id: str, kind: str, value: str):
+        """Прибрати з машини / відправки замовлення журналу (kind="rec") або угоду CRM (kind="deal")."""
+        t = self.store.get(truck_id)
+        field = "record_ids" if kind == "rec" else "deal_keys"
+        if t and value in t.get(field, []):
+            t[field].remove(value)
+            self.store.save(t, self.app.ctx.user, "прибрано замовлення")
+            self.show_week_of(t["date"], select=t["id"])
 
     def edit(self, truck_id: str):
         t = self.store.get(truck_id)
@@ -397,6 +422,8 @@ class WeekPage(ttk.Frame):
             blank.update(res)
             self.store.save(blank, self.app.ctx.user, "додано вручну: " + DELIVERY[delivery_of(blank)][0])
             self.show_week_of(blank["date"], select=blank["id"])
+            if delivery_of(blank) in CARRIERS or delivery_of(blank) == "address":
+                self.add_orders(blank["id"])   # одразу — які замовлення в цій відправці
 
     def change_date(self, truck_id: str):
         t = self.store.get(truck_id)
@@ -690,35 +717,42 @@ class ChecklistDialog(tk.Toplevel):
 
 
 class AddOrdersDialog(tk.Toplevel):
-    """Додати в машину замовлення, яких не було в листі (завод поклав раніше / переплутав)."""
+    """Прив'язати до машини / відправки НП чи САТ замовлення: із журналу і (кого ще немає в журналі) — угоди KeyCRM.
+    result = {"records": [id запису журналу], "deals": [ключ угоди CRM]} або None."""
 
     def __init__(self, app, truck: dict):
         super().__init__(app.root)
         self.app, self.truck, self.result = app, truck, None
-        self.title("Додати замовлення в машину")
+        carrier = delivery_of(truck) in CARRIERS
+        self.title("Замовлення у відправці" if carrier else "Додати замовлення в машину")
         self.transient(app.root)
         pad = {"padx": 16}
-        ttk.Label(self, text=f"{truck.get('supplier')} · машина {day_label(truck['date'])}", font=FONT_H).grid(
+        head = truck.get("supplier") or DELIVERY[delivery_of(truck)][0]
+        if truck.get("ttn"):
+            head += f" · ТТН {truck['ttn']}"
+        ttk.Label(self, text=f"{head} · {day_label(truck['date'])}", font=FONT_H).grid(
             row=0, column=0, columnspan=3, sticky="w", pady=(14, 6), **pad)
         self.v_q = tk.StringVar()
         ttk.Label(self, text="Пошук").grid(row=1, column=0, sticky="w", **pad)
         e = ttk.Entry(self, textvariable=self.v_q, width=30)
         e.grid(row=1, column=1, sticky="w")
-        self.v_only = tk.BooleanVar(value=True)
-        ttk.Checkbutton(self, text=f"лише {truck.get('supplier')}", variable=self.v_only, command=self._fill).grid(
-            row=1, column=2, sticky="w", padx=(12, 16))
-        self.lb = tk.Listbox(self, selectmode="extended", width=90, height=16, font=FONT_S, activestyle="none",
+        # для НП / САТ відправник часто не той постачальник, що в журналі — фільтр вимкнено
+        self.v_only = tk.BooleanVar(value=bool(truck.get("supplier")) and not carrier)
+        ttk.Checkbutton(self, text=f"лише {truck.get('supplier') or 'цей постачальник'}", variable=self.v_only,
+                        command=self._fill).grid(row=1, column=2, sticky="w", padx=(12, 16))
+        self.lb = tk.Listbox(self, selectmode="extended", width=100, height=16, font=FONT_S, activestyle="none",
                              relief="flat", highlightthickness=1, highlightbackground="#cfd9c5",
                              selectbackground="#dcebc9", selectforeground="#1d2618")
         self.lb.grid(row=2, column=0, columnspan=3, sticky="nsew", pady=(8, 0), **pad)
-        ttk.Label(self, text="Виділіть одне або кілька (Ctrl/Shift + клік).", foreground=C_MUTED, font=FONT_S).grid(
-            row=3, column=0, columnspan=3, sticky="w", **pad)
+        ttk.Label(self, text="Номер замовлення, клієнт або телефон. Спершу журнал, нижче синім — угоди KeyCRM (від 3 "
+                             "символів). Виділіть одне або кілька (Ctrl/Shift + клік).", foreground=C_MUTED, font=FONT_S,
+                  wraplength=px(700), justify="left").grid(row=3, column=0, columnspan=3, sticky="w", **pad)
         bar = ttk.Frame(self)
         bar.grid(row=4, column=0, columnspan=3, sticky="e", pady=(8, 14), **pad)
         ttk.Button(bar, text="Скасувати", command=self.destroy).pack(side="right", padx=(6, 0))
         ttk.Button(bar, text="Додати вибрані", style="Accent.TButton", command=self._ok).pack(side="right")
         self.v_q.trace_add("write", lambda *a: self._fill())
-        self._ids: List[str] = []
+        self._rows: List[tuple] = []
         self._fill()
         e.focus_set()
         self.grab_set()
@@ -727,21 +761,38 @@ class AddOrdersDialog(tk.Toplevel):
     def _fill(self):
         q = self.v_q.get().strip().lower()
         have = set(self.truck.get("record_ids", []))
+        have_deals = set(self.truck.get("deal_keys", []))
         rows = [r for r in _pending(self.app) if r["id"] not in have and
                 (not self.v_only.get() or r.get("supplier") == self.truck.get("supplier"))]
         if q:
+            qc = loads.core_number(q)
             rows = [r for r in rows if q in " ".join(str(r.get(k) or "") for k in
-                                                     ("number", "client", "deal_title", "supplier")).lower()]
+                                                     ("number", "client", "deal_title", "supplier")).lower()
+                    or (qc and qc == loads.core_number(str(r.get("number") or "")))]
         rows.sort(key=lambda r: r.get("ready_date") or "9")
         self.lb.delete(0, "end")
-        self._ids = []
-        for r in rows[:300]:
-            self.lb.insert("end", f"{r.get('supplier')} · № {r.get('number') or '—'} · {deal_label(r)} · "
+        self._rows = []
+        for r in rows[:200]:
+            self.lb.insert("end", f"журнал · {r.get('supplier')} · № {r.get('number') or '—'} · {deal_label(r)} · "
                                   f"готовність {fmt_date(r.get('ready_date')) or '—'}")
-            self._ids.append(r["id"])
+            self._rows.append(("rec", r["id"]))
+        if len(q) >= 3:
+            in_journal = {r.get("deal_key") for r in rows}
+            deals = self.app.ctx.deals.search(q, limit=60)
+            if not deals and loads.core_number(q):
+                deals = loads.find_in_crm([q], list(self.app.ctx.deals.deals.values())).get(q, [])
+            for d in deals:
+                if d["key"] in have_deals or d["key"] in in_journal:
+                    continue
+                num = (d.get("fields") or {}).get("number") or ""
+                self.lb.insert("end", f"CRM · {crm_label(d)}" + (f" · № {num}" if num else ""))
+                self.lb.itemconfigure("end", foreground="#2f6fd6")
+                self._rows.append(("deal", d["key"]))
+        if not self._rows:
+            self.lb.insert("end", "Нічого не знайдено" if q else "Почніть вводити номер замовлення або клієнта")
 
     def _ok(self):
-        sel = [self._ids[i] for i in self.lb.curselection()]
+        sel = [self._rows[i] for i in self.lb.curselection() if i < len(self._rows)]
         if sel:
-            self.result = sel
+            self.result = {"records": [v for k, v in sel if k == "rec"], "deals": [v for k, v in sel if k == "deal"]}
         self.destroy()
