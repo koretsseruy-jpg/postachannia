@@ -523,10 +523,12 @@ class SettingsTab(ttk.Frame):
         self.columnconfigure(0, weight=1)
         nb = ttk.Notebook(self)
         nb.grid(row=0, column=0, sticky="nsew")
-        pc = ttk.Frame(nb, padding=(6, 16, 6, 6))
+        pc_scroll = ScrollArea(nb)   # на ноутбуці всі розділи не вміщаються — прокрутка
+        pc = pc_scroll.inner
+        pc.configure(padding=(6, 16, 6, 6))
         self.team_page = ttk.Frame(nb, padding=(6, 16, 6, 6))
         misc = ttk.Frame(nb, padding=(6, 16, 6, 6))
-        nb.add(pc, text="  Цей ПК  ")
+        nb.add(pc_scroll, text="  Цей ПК  ")
         nb.add(self.team_page, text="  Хто що запускає  ")
         nb.add(misc, text="  Старий звіт і назви в CRM  ")
 
@@ -540,10 +542,10 @@ class SettingsTab(ttk.Frame):
         self.cb_user = ttk.Combobox(pc, textvariable=self.v_user, values=self._people(), width=40)
         rows = [
             ("Хто працює на цьому ПК", self.cb_user, None),
-            ("Папка журналу (спільна: сервер або Google Диск)", ttk.Entry(pc, textvariable=self.v_journal, width=52), self.v_journal),
-            ("Папка обраток (рік\\Обратки з заводу\\…)", ttk.Entry(pc, textvariable=self.v_files, width=52), self.v_files),
-            ("Папка для бухгалтерії", ttk.Entry(pc, textvariable=self.v_acc, width=52), self.v_acc),
-            ("Ключ KeyCRM (не показується)", ttk.Entry(pc, textvariable=self.v_key, width=52, show="•"), None),
+            ("Папка журналу (спільна: сервер або Google Диск)", ttk.Entry(pc, textvariable=self.v_journal, width=44), self.v_journal),
+            ("Папка обраток (рік\\Обратки з заводу\\…)", ttk.Entry(pc, textvariable=self.v_files, width=44), self.v_files),
+            ("Папка для бухгалтерії", ttk.Entry(pc, textvariable=self.v_acc, width=44), self.v_acc),
+            ("Ключ KeyCRM (не показується)", ttk.Entry(pc, textvariable=self.v_key, width=44, show="•"), None),
             ("Скільки днів угод тримати в копії", ttk.Entry(pc, textvariable=self.v_days, width=10), None),
         ]
         for i, (label, w, var) in enumerate(rows, start=1):
@@ -592,7 +594,7 @@ class SettingsTab(ttk.Frame):
         from .. import __version__
         ttk.Label(pc, text=f"Оновлення (зараз версія {__version__})").grid(row=15, column=0, sticky="w", pady=4, padx=(0, 10))
         self.v_upd = tk.StringVar(value=s.get("update_dir") or "")
-        ue = ttk.Entry(pc, textvariable=self.v_upd, width=52)
+        ue = ttk.Entry(pc, textvariable=self.v_upd, width=44)
         ue.grid(row=15, column=1, sticky="w", pady=4)
         ttk.Button(pc, text="Обрати…", command=lambda: self._browse(self.v_upd)).grid(row=15, column=2, padx=6)
         ub = ttk.Frame(pc)
@@ -608,7 +610,7 @@ class SettingsTab(ttk.Frame):
         ttk.Separator(pc).grid(row=18, column=0, columnspan=3, sticky="ew", pady=14)
         ttk.Label(pc, text="Телефон логіста (папка на Google Диску)").grid(row=19, column=0, sticky="w", pady=4, padx=(0, 10))
         self.v_mobile = tk.StringVar(value=s.get("mobile_dir") or "")
-        ttk.Entry(pc, textvariable=self.v_mobile, width=52).grid(row=19, column=1, sticky="w", pady=4)
+        ttk.Entry(pc, textvariable=self.v_mobile, width=44).grid(row=19, column=1, sticky="w", pady=4)
         ttk.Button(pc, text="Обрати…", command=lambda: self._browse(self.v_mobile)).grid(row=19, column=2, padx=6)
         mf = ttk.Frame(pc)
         mf.grid(row=20, column=1, columnspan=2, sticky="w")
@@ -896,3 +898,41 @@ class SettingsTab(ttk.Frame):
         warn = "" if not crm or crm in self.app.ctx.deals.known_makers() else \
             " Увага: такого значення ще немає в угодах CRM — перевірте, що воно є у списку «Виробник»."
         self.status.configure(text=f"«{name}» → «{crm}» збережено для всіх ПК.{warn}")
+
+
+class ScrollArea(ttk.Frame):
+    """Прокручувана сторінка: вміст — у self.inner; коліщатко миші працює, коли курсор над нею."""
+
+    def __init__(self, master):
+        super().__init__(master)
+        # мала «бажана» висота: інакше вікно розтягується під увесь вміст і низ ховається за край екрана
+        self.cv = tk.Canvas(self, highlightthickness=0, bd=0, bg="#ffffff", height=px(200), width=px(400))
+        sb = ttk.Scrollbar(self, orient="vertical", command=self.cv.yview)
+        self.inner = ttk.Frame(self.cv)
+        self.inner.bind("<Configure>", lambda e: self.cv.configure(scrollregion=self.cv.bbox("all")))
+        self._win = self.cv.create_window(0, 0, window=self.inner, anchor="nw")
+        self.cv.bind("<Configure>", lambda e: self.cv.itemconfigure(
+            self._win, width=max(e.width, self.inner.winfo_reqwidth())))
+        self.cv.configure(yscrollcommand=sb.set)
+        self.cv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.bind("<Enter>", self._on)
+        self.bind("<Leave>", self._off)
+
+    def _inside(self) -> bool:
+        x, y = self.winfo_pointerxy()
+        w = self.winfo_containing(x, y)
+        return bool(w) and str(w).startswith(str(self))
+
+    def _on(self, e=None):
+        self.cv.bind_all("<MouseWheel>", self._wheel)
+
+    def _off(self, e=None):
+        if not self._inside():
+            self.cv.unbind_all("<MouseWheel>")
+
+    def _wheel(self, e):
+        if not self._inside():
+            return
+        if self.inner.winfo_reqheight() > self.cv.winfo_height():
+            self.cv.yview_scroll(int(-e.delta / 120) * 3, "units")
