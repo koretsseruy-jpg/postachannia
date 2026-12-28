@@ -185,15 +185,26 @@ class App:
                     + "Програма закриється приблизно на хвилину, встановить оновлення і відкриється знову. "
                       "Усе внесене вже збережено.")
             if ask(self.root, "Оновлення", text, ("Оновити зараз", "Пізніше")) == "Оновити зараз":
-                try:
-                    updater.install(found)
-                except OSError as e:
-                    info(self.root, "Не вдалося оновити", str(e))
-                    return
-                self.root.after(500, self.root.destroy)
+                self._install_update(found)
             else:
                 self._update_declined = found["version"]
-        self.worker.run(lambda p: updater.available(folder), on_done=done, on_error=lambda e: None)
+        self.worker.run(lambda p: updater.find(folder), on_done=done,
+                        on_error=lambda e: manual and info(self.root, "Оновлення", f"Не вдалося перевірити: {e}"))
+
+    def _install_update(self, found: dict):
+        from .. import updater
+
+        def task(progress):
+            if found.get("url"):
+                found["local"] = updater.download(found, progress)
+            updater.install(found)
+
+        def done(_):
+            self.set_status("Встановлюю оновлення — програма відкриється знову за хвилину…")
+            self.root.after(800, self.root.destroy)
+        self.set_status(f"Завантажую оновлення {found['version']}…")
+        self.worker.run(task, on_done=done, progress=self.set_status,
+                        on_error=lambda e: info(self.root, "Не вдалося оновити", str(e)))
 
     def _update_tick(self):
         self.check_update()
