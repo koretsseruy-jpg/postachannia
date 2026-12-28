@@ -195,4 +195,5 @@ class Journal:
         tmp = f"{path}.{uuid.uuid4().hex[:6]}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1, default=str)
-        os.replace(tmp, path)
+        from .folder_cache import replace_retry   # Google Диск на мить тримає файл
+        replace_retry(tmp, path)

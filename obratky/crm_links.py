@@ -29,7 +29,8 @@ def save(journal_folder: str, data: dict) -> None:
     tmp = p + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, p)
+    from .folder_cache import replace_retry   # Google Диск на мить тримає файл
+    replace_retry(tmp, p)
 
 
 def template_from_example(url: str) -> Optional[str]:

@@ -148,7 +148,8 @@ def save_override(overrides_path: str, name: str, crm: Optional[str] = None, typ
     tmp = overrides_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(over, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, overrides_path)
+    from .folder_cache import replace_retry   # Google Диск на мить тримає файл
+    replace_retry(tmp, overrides_path)
 
 
 def _rx(pattern: str) -> re.Pattern:

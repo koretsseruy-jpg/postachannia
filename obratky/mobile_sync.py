@@ -61,7 +61,8 @@ def write(folder: str, data: dict) -> None:
     tmp = os.path.join(folder, OUT + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
-    os.replace(tmp, os.path.join(folder, OUT))
+    from .folder_cache import replace_retry   # Google Диск на мить тримає файл
+    replace_retry(tmp, os.path.join(folder, OUT))
 
 
 def read_marks(folder: str) -> List[dict]:
