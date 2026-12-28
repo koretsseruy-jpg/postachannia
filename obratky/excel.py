@@ -220,7 +220,10 @@ def _clean(v) -> str:
 
 
 def import_report(path: str, journal: Journal, deals, supplier_names: List[str], by: str,
-                  progress: Callable[[str], None] = lambda s: None, sheet: str = "Запуск виправлено") -> Dict[str, int]:
+                  progress: Callable[[str], None] = lambda s: None, sheet: str = "Запуск виправлено",
+                  year: Optional[int] = None, write: bool = True, batch: str = "") -> Dict[str, int]:
+    """year — лише рядки, де запуск (або прийняття, або створення) цього року; write=False — лише порахувати
+    (записи для перегляду — у stats["preview"]); batch — позначка заповнення журналу (щоб можна було скасувати)."""
     import openpyxl
     progress("Відкриваю звіт…")
     wb = openpyxl.load_workbook(path, data_only=True)
@@ -232,7 +235,7 @@ def import_report(path: str, journal: Journal, deals, supplier_names: List[str],
             n = n.strip()
             if n:
                 by_number.setdefault(n, []).append(d)
-    stats = {"rows": 0, "new": 0, "skipped": 0, "linked": 0}
+    stats = {"rows": 0, "new": 0, "skipped": 0, "linked": 0, "other_year": 0, "preview": []}
     for row in ws.iter_rows(min_row=2, max_col=20):
         vals = [c.value for c in row]
         if not any(str(vals[i] or "").strip() for i in (7, 8, 10)):
@@ -275,12 +278,22 @@ def import_report(path: str, journal: Journal, deals, supplier_names: List[str],
         )
         if not rec["status"]:
             rec["status"] = "на приході" if rec["arrival_date"] else "в роботі"
+        if year:
+            y = next((d[:4] for d in (rec["launch_date"], rec["accepted_date"], rec["created_at"]) if d), "")
+            if y != str(year):
+                stats["other_year"] += 1
+                continue
+        if batch:
+            rec["fill_batch"] = batch
         cands = by_number.get(number) if number else None
         if cands and len(cands) == 1:
             d = cands[0]
             rec.update({"deal_key": d["key"], "deal_kind": d["kind"], "deal_id": d["id"], "client": d["client"]})
             stats["linked"] += 1
-        journal.save(rec, by, "перенесено зі звіту постачання")
+        if write:
+            journal.save(rec, by, "перенесено зі звіту постачання")
+        else:
+            stats["preview"].append(rec)
         stats["new"] += 1
         if stats["new"] % 200 == 0:
             progress(f"Перенесено {stats['new']} рядків…")

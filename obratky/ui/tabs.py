@@ -527,10 +527,12 @@ class SettingsTab(ttk.Frame):
         pc = pc_scroll.inner
         pc.configure(padding=(6, 16, 6, 6))
         self.team_page = ttk.Frame(nb, padding=(6, 16, 6, 6))
-        misc = ttk.Frame(nb, padding=(6, 16, 6, 6))
+        misc_scroll = ScrollArea(nb)
+        misc = misc_scroll.inner
+        misc.configure(padding=(6, 16, 6, 6))
         nb.add(pc_scroll, text="  Цей ПК  ")
         nb.add(self.team_page, text="  Хто що запускає  ")
-        nb.add(misc, text="  Старий звіт і назви в CRM  ")
+        nb.add(misc_scroll, text="  Старий звіт і назви в CRM  ")
 
         # ---- цей ПК ----
         self.v_user = tk.StringVar(value=s.get("user"))
@@ -650,9 +652,124 @@ class SettingsTab(ttk.Frame):
         lb.grid(row=10, column=0, sticky="w", pady=6)
         ttk.Button(lb, text="Посилання на угоду…", command=lambda: app.ask_crm_link("card")).pack(side="left")
         ttk.Button(lb, text="Посилання на замовлення…", command=lambda: app.ask_crm_link("order")).pack(side="left", padx=8)
+        ttk.Separator(misc).grid(row=11, column=0, sticky="ew", pady=14)
+        ttk.Label(misc, text="Заповнити журнал за рік", font=FONT_B).grid(row=12, column=0, sticky="w")
+        ttk.Label(misc, text="1) рядки старого звіту за цей рік; 2) файли з папки обраток "
+                             "(<рік>\\Обратки з заводу\\<постачальник>), яких ще немає в журналі — номер і клієнт з назви "
+                             "файлу, сума з документа, угода CRM за номером замовлення; 3) список угод CRM, запущених "
+                             "цього року, для яких обратки не знайшлося. Спершу показує, скільки буде внесено; у CRM "
+                             "нічого не пише; можна скасувати.", foreground=C_MUTED, wraplength=900,
+                  justify="left").grid(row=13, column=0, sticky="w")
+        ff = ttk.Frame(misc)
+        ff.grid(row=14, column=0, sticky="w", pady=6)
+        ttk.Label(ff, text="Рік").pack(side="left")
+        self.v_fill_year = tk.StringVar(value=str(datetime.date.today().year))
+        ttk.Entry(ff, textvariable=self.v_fill_year, width=6).pack(side="left", padx=(6, 12))
+        self.v_fill_rep, self.v_fill_files = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
+        ttk.Checkbutton(ff, text="зі старого звіту", variable=self.v_fill_rep).pack(side="left")
+        ttk.Checkbutton(ff, text="з папки обраток", variable=self.v_fill_files).pack(side="left", padx=(8, 12))
+        ttk.Button(ff, text="Заповнити журнал…", style="Accent.TButton", command=self.fill_journal).pack(side="left")
+        self.btn_fill_list = ttk.Button(ff, text="Угоди без обратки (Excel)", command=self.export_no_obratka)
+        self.btn_fill_undo = ttk.Button(ff, text="Скасувати останнє заповнення", command=self.undo_fill)
+        self._fill_res = None
 
         self.status = ttk.Label(self, text="", foreground=C_MUTED, wraplength=1000)
         self.status.grid(row=1, column=0, sticky="w", pady=(10, 0))
+
+    # ---------- заповнити журнал за рік ----------
+    def fill_journal(self):
+        from .. import backfill
+        try:
+            year = int(self.v_fill_year.get())
+        except ValueError:
+            self.status.configure(text="Рік — числом, наприклад 2026.", foreground=C_RED)
+            return
+        ctx = self.app.ctx
+        report = ctx.settings.get("report_path") or ""
+        if self.v_fill_rep.get() and not (report and os.path.isfile(report)):
+            report = filedialog.askopenfilename(parent=self.app.root, title="Старий звіт постачання (Excel)",
+                                                filetypes=[("Excel", "*.xlsx *.xlsm")]) or ""
+            if report:
+                ctx.settings["report_path"] = report
+                ctx.settings.save()
+        files_root = ctx.settings.get("files_root") or ""
+        opts = dict(use_report=self.v_fill_rep.get() and bool(report), use_files=self.v_fill_files.get())
+        if not (opts["use_report"] or opts["use_files"]):
+            return
+        if not ctx.deals.deals:
+            if ask(self.app.root, "Немає копії CRM", "Угоди KeyCRM ще не завантажені — обратки не прив'яжуться до угод "
+                   "і список «без обратки» буде порожній. Спершу «Оновити з CRM»?", ("Все одно продовжити", "Скасувати")) \
+                    != "Все одно продовжити":
+                return
+
+        def preview(p):
+            return backfill.run(year, ctx.journal, ctx.deals, files_root, report, ctx.suppliers, ctx.user, False, p, **opts)
+
+        def after_preview(res):
+            rep = res["report"] or {}
+            folder = os.path.join(files_root, str(year), "Обратки з заводу")
+            text = (f"Журнал за {year} рік — буде внесено:\n\n"
+                    + (f"• зі старого звіту: {rep.get('new', 0)} (уже є {rep.get('skipped', 0)}, інших років "
+                       f"{rep.get('other_year', 0)})\n" if opts["use_report"] else "")
+                    + (f"• з папки обраток: {len(res['files_new'])} з {res['files_total']} файлів "
+                       f"(решта вже в журналі); з них прив'яжуться до угод CRM {res['linked']}, без угоди {res['no_deal']}\n"
+                       if opts["use_files"] else "")
+                    + (f"  (папки «{folder}» не знайдено)\n" if opts["use_files"] and not res["files_total"] else "")
+                    + f"\nУгод CRM {year} року без обратки після цього: {len(res['no_obratka'])} — їх список можна "
+                      "вивантажити в Excel.\n\nЗ файлів обраток читаються суми — це може зайняти кілька хвилин.")
+            if ask(self.app.root, "Заповнити журнал", text, ("Записати в журнал", "Скасувати")) != "Записати в журнал":
+                self.status.configure(text="Нічого не записано.", foreground=C_MUTED)
+                return
+            self.app.worker.run(lambda p: backfill.run(year, ctx.journal, ctx.deals, files_root, report, ctx.suppliers,
+                                                       ctx.user, True, p, **opts),
+                                on_done=after_write, progress=lambda m: self.status.configure(text=m, foreground=C_MUTED),
+                                on_error=lambda e: self.status.configure(text=f"Помилка: {e}", foreground=C_RED))
+
+        def after_write(res):
+            self._fill_res = res
+            rep = res["report"] or {}
+            self.app.journal_changed()
+            self.btn_fill_list.pack(side="left", padx=(12, 0))
+            self.btn_fill_undo.pack(side="left", padx=(8, 0))
+            self.status.configure(text=f"Журнал за {res['year']}: зі звіту внесено {rep.get('new', 0)}, з папки обраток "
+                                       f"{len(res['files_new'])} (до угод CRM {res['linked']}). Угод без обратки: "
+                                       f"{len(res['no_obratka'])}.", foreground=C_MUTED)
+        self.status.configure(text="Рахую, що буде внесено…", foreground=C_MUTED)
+        self.app.worker.run(preview, on_done=after_preview, progress=lambda m: self.status.configure(text=m),
+                            on_error=lambda e: self.status.configure(text=f"Помилка: {e}", foreground=C_RED))
+
+    def export_no_obratka(self):
+        res = self._fill_res
+        if not res:
+            return
+        path = filedialog.asksaveasfilename(parent=self.app.root, title="Угоди без обратки", defaultextension=".xlsx",
+                                            initialfile=f"Угоди без обратки {res['year']}.xlsx", filetypes=[("Excel", "*.xlsx")])
+        if not path:
+            return
+        rows = [[(d.get("fields") or {}).get("launch_date") or (d.get("created_at") or "")[:10], d.get("client"),
+                 d.get("title"), (d.get("fields") or {}).get("number") or "", d.get("status"), d.get("manager"),
+                 d.get("sum"), d["key"]] for d in res["no_obratka"]]
+        excel.export_rows([("Запуск", 12), ("Клієнт", 28), ("Угода", 40), ("№ замовлення", 18), ("Статус", 22),
+                           ("Менеджер", 18), ("Сума", 12), ("Ключ CRM", 14)], rows, path, "Без обратки")
+        open_path(path)
+
+    def undo_fill(self):
+        from .. import backfill
+        res = self._fill_res
+        if not res or ask(self.app.root, "Скасувати заповнення?", "Записи, внесені останнім заповненням, буде приховано "
+                          "з журналу (позначка «замінено»). Файли обраток і угоди CRM не зміняться.",
+                          ("Скасувати заповнення", "Ні")) != "Скасувати заповнення":
+            return
+        ctx = self.app.ctx
+
+        def done(n):
+            self._fill_res = None
+            self.btn_fill_list.pack_forget()
+            self.btn_fill_undo.pack_forget()
+            self.app.journal_changed()
+            self.status.configure(text=f"Скасовано: приховано записів {n}.", foreground=C_MUTED)
+        self.app.worker.run(lambda p: backfill.undo(ctx.journal, res["batch"], ctx.user), on_done=done,
+                            on_error=lambda e: self.status.configure(text=f"Помилка: {e}", foreground=C_RED))
 
     def publish_update(self):
         from .. import updater
