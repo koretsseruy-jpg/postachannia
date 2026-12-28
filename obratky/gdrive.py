@@ -7,22 +7,49 @@ import os
 import string
 from typing import List
 
-NAMES = ("My Drive", "Мій диск", "Мой диск", "Mein Ablage", "Моя папка")
+NAMES = ("My Drive", "Мій диск", "Мой диск", "Meine Ablage", "Mon Drive", "Mi unidad", "Moja dysk", "Mój dysk")
+_custom = ""   # папку обрано вручну в Налаштуваннях (якщо Диск стоїть не там, де шукаємо)
+
+
+def set_custom_root(path: str) -> None:
+    global _custom
+    _custom = path or ""
+
+
+def _looks_like_drive(name: str) -> bool:
+    n = name.lower()
+    return n in {x.lower() for x in NAMES} or n.endswith(" drive") or n.endswith(" диск")
 
 
 def roots() -> List[str]:
-    """Папки «Мій диск» на цьому ПК (зазвичай G:\\Мій диск)."""
+    """Папки «Мій диск» на цьому ПК (зазвичай G:\\Мій диск). Обрана вручну — першою."""
     out = []
+    if _custom and os.path.isdir(_custom):
+        out.append(_custom)
     for letter in string.ascii_uppercase[3:]:
-        for n in NAMES:
-            p = f"{letter}:\\{n}"
-            if os.path.isdir(p):
-                out.append(p)
+        base = f"{letter}:\\"
+        try:
+            if not os.path.isdir(base):
+                continue
+            # Google Drive для комп'ютера: диск, у корені якого «Мій диск» (і часто «.shortcut-targets-by-id»)
+            for n in os.listdir(base):
+                if _looks_like_drive(n) and os.path.isdir(os.path.join(base, n)):
+                    out.append(os.path.join(base, n))
+        except OSError:
+            continue
     home = os.path.expanduser("~")
-    for p in (os.path.join(home, "Google Drive"), os.path.join(home, "My Drive"), os.path.join(home, "Google Диск")):
+    for rel in ("Google Drive", "My Drive", "Мій диск", "Google Диск", os.path.join("Google Drive", "My Drive"),
+                os.path.join("Google Drive", "Мій диск")):
+        p = os.path.join(home, rel)
         if os.path.isdir(p):
             out.append(p)
-    return out
+    seen, uniq = set(), []
+    for p in out:
+        k = os.path.normcase(os.path.abspath(p))
+        if k not in seen:
+            seen.add(k)
+            uniq.append(p)
+    return uniq
 
 
 def default_folder() -> str:

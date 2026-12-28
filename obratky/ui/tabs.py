@@ -786,15 +786,34 @@ class SettingsTab(ttk.Frame):
         if p:
             self.v_mirror.set(os.path.normpath(p))
 
+    def _pick_gdrive_root(self) -> str:
+        """Google Диск не знайшовся сам — людина показує папку «Мій диск» вручну (запам'ятовується)."""
+        from .. import gdrive
+        if ask(self.app.root, "Де Google Диск?",
+               "Не знайшов папку Google Диска на цьому ПК автоматично.\n\n"
+               "Якщо Google Drive для комп'ютера встановлено — покажіть папку «Мій диск» (у Провіднику це "
+               "зазвичай диск G: → «Мій диск»).\n\nЯкщо не встановлено — встановіть з google.com/drive/download, "
+               "увійдіть у спільний акаунт фірми і натисніть ще раз.", ("Показати папку", "Скасувати")) != "Показати папку":
+            return ""
+        d = filedialog.askdirectory(parent=self.app.root, title="Папка «Мій диск» Google Диска")
+        if not d:
+            return ""
+        d = os.path.normpath(d)
+        s = self.app.ctx.settings
+        s["gdrive_root"] = d
+        s.save()
+        gdrive.set_custom_root(d)
+        return d
+
     def journal_to_gdrive(self):
         """Перенести журнал із сервера на Google Диск: кожна зміна з будь-якого ПК пишеться одразу туди."""
         from .. import gdrive
         dst = gdrive.journal_folder()
         if not dst:
-            info(self.app.root, "Google Диск не знайдено",
-                 "На цьому ПК немає програми «Google Drive для комп'ютера» (диск G: «Мій диск»).\n\n"
-                 "Встановіть її з google.com/drive/download і увійдіть у спільний акаунт фірми — тоді натисніть ще раз.")
-            return
+            root = self._pick_gdrive_root()
+            if not root:
+                return
+            dst = gdrive.journal_folder()
         src = self.app.ctx.journal.folder
         if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dst)):
             info(self.app.root, "Журнал на Google Диску", f"Журнал уже тут: {dst}")
@@ -836,11 +855,9 @@ class SettingsTab(ttk.Frame):
         from .. import gdrive
         folder = gdrive.default_folder()
         if not folder:
-            info(self.app.root, "Google Диск не знайдено",
-                 "На цьому ПК немає програми «Google Drive для комп'ютера» (диск G: «Мій диск»).\n\n"
-                 "Встановіть її з google.com/drive/download, увійдіть у спільний акаунт фірми — і натисніть ще раз. "
-                 "Або оберіть папку вручну кнопкою «Обрати…».")
-            return
+            if not self._pick_gdrive_root():
+                return
+            folder = gdrive.default_folder()
         self.v_mirror.set(os.path.join(folder, "Звіт постачання (з програми).xlsx"))
         self.v_mirror_on.set(True)
         self.v_acc.set(os.path.join(folder, "Бухгалтерія"))
