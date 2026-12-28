@@ -2,4 +2,4 @@
 Внутрішня назва пакета й папки налаштувань лишається obratky / %APPDATA%\\Obratky — щоб не загубити налаштування."""
 APP_NAME = "Постачання"
 EXE_NAME = "Postachannia"
-__version__ = "0.5.6"
+__version__ = "0.5.7"

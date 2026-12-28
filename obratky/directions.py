@@ -215,7 +215,8 @@ def save_team(journal_folder: str, team: Dict[str, List[str]]) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(team, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    from .folder_cache import replace_retry   # Google Диск на мить тримає файл
+    replace_retry(tmp, path)
 
 
 def mine(team: Dict[str, List[str]], user: str) -> Optional[List[str]]:

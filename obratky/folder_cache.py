@@ -168,8 +168,29 @@ def replace_retry(tmp: str, path: str, tries: int = 8) -> None:
             return
         except PermissionError:
             time.sleep(0.15 * (i + 1))
-    shutil.copyfile(tmp, path)
+        except OSError:
+            break          # інший диск (WinError 17: C: → G: Google Диск) — лише копіювати
+    copy_retry(tmp, path)
     try:
         os.remove(tmp)
+    except OSError:
+        pass
+
+
+def copy_retry(src: str, dst: str, tries: int = 8) -> None:
+    """Записати копію поверх dst (працює й між дисками, напр. C: → G: Google Диск); повтори, поки файл зайнятий.
+    PermissionError після всіх спроб — файл відкритий (напр. в Excel)."""
+    import shutil
+    import time
+    for i in range(tries):
+        try:
+            shutil.copyfile(src, dst)
+            break
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.2 * (i + 1))
+    try:
+        os.remove(src)
     except OSError:
         pass

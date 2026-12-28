@@ -298,16 +298,13 @@ class App:
         def task(progress):
             from .. import excel
             import tempfile
-            from ..folder_cache import replace_retry
+            from ..folder_cache import copy_retry
             # тимчасовий файл — на цьому ПК, не поруч зі звітом: Google Диск не синхронізує зайве
             tmp = os.path.join(tempfile.gettempdir(), f"obratky-report-{os.getpid()}.xlsx")
             excel.export_journal(journal.all(), deals, tmp)
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            if os.path.exists(path):
-                replace_retry(tmp, path)   # PermissionError лише якщо звіт відкритий в Excel
-            else:
-                import shutil
-                shutil.move(tmp, path)
+            # копіюємо, а не переносимо: тимчасовий файл на C:, а звіт може бути на іншому диску (G: Google Диск)
+            copy_retry(tmp, path)   # PermissionError лише якщо звіт відкритий в Excel
             return path
 
         def done(p):
