@@ -601,8 +601,8 @@ class SettingsTab(ttk.Frame):
         ub.grid(row=16, column=1, columnspan=2, sticky="w")
         ttk.Button(ub, text="Перевірити оновлення", command=lambda: app.check_update(manual=True)).pack(side="left")
         ttk.Button(ub, text="Опублікувати оновлення…", command=self.publish_update).pack(side="left", padx=8)
-        ttk.Label(pc, text="Порожньо — папка «_оновлення» в папці журналу. «Опублікувати» — обрати "
-                           "Postachannia-Setup-<версія>.exe: усі ПК запропонують оновитися самі.",
+        ttk.Label(pc, text="Нові версії приходять самі з GitHub (перевірка при запуску і щогодини). "
+                           "Без інтернету — запасна папка (порожньо — «_оновлення» в папці журналу) і «Опублікувати».",
                   foreground=C_MUTED, font=FONT_S, wraplength=px(620), justify="left").grid(
             row=17, column=1, columnspan=2, sticky="w")
 
