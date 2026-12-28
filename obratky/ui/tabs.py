@@ -862,8 +862,17 @@ class SettingsTab(ttk.Frame):
         self.v_mirror_on.set(True)
         self.v_acc.set(os.path.join(folder, "Бухгалтерія"))
         self.v_mobile.set(os.path.join(folder, "Телефон логіста"))
-        self.status.configure(text=f"Звіт, бухгалтерія і телефон логіста → «{folder}». Натисніть «Зберегти налаштування». "
-                                   "Вмикайте дублювання звіту лише на одному ПК — інакше Google Диск робитиме копії-конфлікти.")
+        # одразу зберегти й записати звіт — не чекати «Зберегти налаштування»
+        st = self.app.ctx.settings
+        st.update({"mirror_enabled": True, "mirror_path": self.v_mirror.get(), "accounting_dir": self.v_acc.get(),
+                   "mobile_dir": self.v_mobile.get()})
+        st.save()
+        os.makedirs(folder, exist_ok=True)
+        self.status.configure(text=f"Створюю Excel-звіт на Google Диску: {self.v_mirror.get()}…", foreground=C_MUTED)
+        self.app.run_mirror(on_done=lambda e: self.status.configure(
+            text=(f"Готово: Excel-звіт журналу — «{st['mirror_path']}». Він оновлюється після кожної зміни "
+                  "(і з інших ПК). Вмикайте це лише на одному ПК." if not e else f"Не вдалося створити звіт: {e}"),
+            foreground=C_MUTED if not e else C_RED))
 
     def _mirror_now(self):
         s = self.app.ctx.settings
