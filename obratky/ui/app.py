@@ -85,6 +85,7 @@ class App:
         s = self.settings
         errors = []
         from .. import gdrive
+        gdrive.set_custom_root(s.get("gdrive_root") or "")
         real = gdrive.resolve_journal(s["journal_dir"])
         if real != s["journal_dir"]:
             errors.append(f"Журнал тепер на Google Диску: {real}")
